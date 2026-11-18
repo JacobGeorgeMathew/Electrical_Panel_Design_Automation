@@ -318,7 +318,7 @@ class ProjectRepository:
                 value={'value':item.value,'label':item.label,'source':item.source,'state':item.state.value},unit_code=item.unit,
                 resolution_status='CONFLICT' if item.state.value=='CONFLICTING' else 'RESOLVED'))
             answer_id=None
-            if item.id in answers and template['questionnaire_version_id']:
+            if item.id in answers and template['questionnaire_version_id'] and item.id in question_map:
                 answer_id=uuid4()
                 self.s.execute(insert(m.question_answers).values(id=answer_id,session_id=session_id,
                     question_id=identifier(question_map[item.id]['question_id']),answer_value=answers[item.id],actor_id='local-user'))

@@ -365,7 +365,7 @@ class ProjectPackage:
             if set(embedded.data) != referenced_assets:
                 raise invalid()
 
-        reqs = self.service.validate(template, pid, data.requirements)
+        reqs = self.service.validate(template, pid, data.requirements, allow_incomplete_loads=True)
         self.service.configure_enclosures(enclosures, configuration)
         if package.version == 2:
             original = package.working_document

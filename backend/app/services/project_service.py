@@ -33,11 +33,14 @@ class ProjectService:
         self.executor=executor
 
     @staticmethod
-    def validate(template,project_id,values):
+    def validate(template,project_id,values,*,allow_incomplete_loads=False):
         if template['archetype']!='DB':
             raise PersistenceError('UNSUPPORTED_ARCHETYPE','Only the DB engineering pipeline is implemented.')
         reqs=RequirementEngine(templates={'DB':template}).validate_requirements(project_id,'DB',values)
         if not reqs.is_valid:
+            if allow_incomplete_loads and RequirementEngine(templates={'DB':template}).validate_requirements(
+                    project_id,'DB',values,check_load_readiness=False).is_valid:
+                return reqs
             raise DesignError('INVALID_REQUIREMENTS','Requirements must be corrected before saving.',errors=reqs.validation_errors)
         return reqs
 
@@ -51,7 +54,7 @@ class ProjectService:
             pid=repo.create(data.name,template['archetype_version_id'],data.id)
             row=repo.row(pid)
             s.execute(update(m.projects).where(m.projects.c.id==row['id']).values(description=data.description,location=data.location,last_opened_at=datetime.now(timezone.utc)))
-            reqs=self.validate(template,pid,data.requirements)
+            reqs=self.validate(template,pid,data.requirements,allow_incomplete_loads=True)
             repo.save_requirements(row,template,reqs,data.requirements)
             from app.services.document_service import DocumentService
             DocumentService.create_empty(s, row, template)
@@ -70,7 +73,7 @@ class ProjectService:
             catalog=CatalogRepository(s,self.assets)
             template=catalog.template(project['archetype'],project['archetype_version_id'])
             values={**project['requirements'],**data.requirements} if data.requirements is not None else project['requirements']
-            reqs=self.validate(template,project['id'],values)
+            reqs=self.validate(template,project['id'],values,allow_incomplete_loads=True)
             if data.configuration is not None:
                 self.configure_enclosures(catalog.enclosures(),data.configuration)
             repo.save_requirements(row,template,reqs,values)

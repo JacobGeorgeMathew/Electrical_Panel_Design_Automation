@@ -7,6 +7,7 @@ from pydantic import Field, model_validator
 from app.models.document import DirtyStage, SHA256, ResolvedDocument
 from app.models.identity import ContractModel, StableID, unique_ids
 from app.models.schematic import SchematicPoint
+from app.models.loads import LoadSchedule
 
 ModelKind = Literal['requirements', 'cem', 'pdm', 'schematic']
 
@@ -42,7 +43,7 @@ class MoveParameters(ContractModel):
 
 class RequirementParameters(ContractModel):
     # Questionnaire-specific ranges/units require subsequent engineering checks.
-    value: Annotated[float, Field(strict=True)] | str | bool | None
+    value: Annotated[float, Field(strict=True)] | str | bool | LoadSchedule | None
 
 
 class OperationBase(ContractModel):

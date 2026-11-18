@@ -226,7 +226,8 @@ def result(stage, output, *paths):
 
 
 def stage(stage_id, inputs, outputs, prerequisites=(), obligations=('stable_identity',)):
-    return StageContract(id=stage_id, algorithm_version=f'db-{stage_id}-1',
+    version = 2 if stage_id in ('requirements', 'calculations') else 1
+    return StageContract(id=stage_id, algorithm_version=f'db-{stage_id}-{version}',
         inputs=(*inputs, source('algorithm', f'algorithms.{stage_id}'),
                 source('engine', 'pins.engine_version')),
         outputs=tuple(StageOutput(name=name, paths=paths) for name, paths in outputs),

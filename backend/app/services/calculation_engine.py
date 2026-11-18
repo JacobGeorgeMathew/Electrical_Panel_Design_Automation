@@ -1,12 +1,25 @@
 import math
-from typing import Dict, List
+from typing import Any, Dict, List
 from app.models.cem import CalculationResult
+from app.models.loads import LoadSchedule
+from app.services.design_errors import DesignError
+from pydantic import ValidationError
 
 
 class CalculationEngine:
     """Deterministic Engineering Calculation Service for Distribution Boards."""
 
-    def calculate_db_parameters(self, requirements_dict: Dict[str, float]) -> List[CalculationResult]:
+    def calculate_db_parameters(self, requirements_dict: Dict[str, Any]) -> List[CalculationResult]:
+        if 'load_schedule' in requirements_dict:
+            try:
+                schedule = LoadSchedule.model_validate(requirements_dict['load_schedule'])
+            except ValidationError as exc:
+                raise DesignError('INVALID_LOAD_SCHEDULE', 'Correct the load schedule contract before calculating.') from exc
+            errors = schedule.calculation_errors(requirements_dict.get('num_feeders'), requirements_dict.get('phases'))
+            if errors:
+                raise DesignError('MISSING_LOAD_DATA', 'Complete mandatory load and environmental data before calculating.', errors=errors)
+            raise DesignError('LOAD_METHOD_UNAVAILABLE',
+                'Load-aware engineering methods and selection are not implemented. The load schedule remains a draft; review the method specification.')
         voltage = float(requirements_dict.get("supply_voltage", 415))
         phases = int(requirements_dict.get("phases", 3))
         incomer_rating = float(requirements_dict.get("incomer_rating", 250))
@@ -34,7 +47,7 @@ class CalculationEngine:
         ))
 
         # 2. Design Load Current with Diversity & Spare Factor
-        diversity_factor = 0.75  # Standard DB diversity factor
+        diversity_factor = 0.75  # Legacy prototype assumption; applicability unreviewed.
         design_load_current = incomer_rating * diversity_factor * (1.0 + spare_capacity)
         results.append(CalculationResult(
             id="CALC_002",

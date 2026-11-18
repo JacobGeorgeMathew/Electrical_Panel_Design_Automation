@@ -1,0 +1,14 @@
+{
+  "retrieved_at": "2026-11-17",
+  "sources": [
+    {"id": "S01", "publisher": "Schneider Electric", "title": "Estimation of actual maximum kVA demand", "url": "https://www.electrical-installation.org/enwiki/Estimation_of_actual_maximum_kVA_demand", "locator": "Utilization and coincidence factors"},
+    {"id": "S02", "publisher": "Schneider Electric", "title": "Sizing of busbar trunking systems (busways)", "url": "https://www.electrical-installation.org/enwiki/Sizing_of_busbar_trunking_systems_%28busways%29", "locator": "Rated current; ambient temperature"},
+    {"id": "S03", "publisher": "Schneider Electric", "title": "Practical values for a protective scheme", "url": "https://www.electrical-installation.org/enwiki/Practical_values_for_a_protective_scheme", "locator": "Circuit-breaker criteria; separate fault protection required"},
+    {"id": "S04", "publisher": "Schneider Electric", "title": "General method for cable sizing", "url": "https://www.electrical-installation.org/enwiki/General_method_for_cable_sizing", "locator": "Correction factors, Figures G12 and G16"},
+    {"id": "S05", "publisher": "Schneider Electric", "title": "Calculation of voltage drop in steady load conditions", "url": "https://www.electrical-installation.org/enw/index.php?title=Calculation_of_voltage_drop_in_steady_load_conditions&oldid=29653", "locator": "Example 1, Figure G31, normal service"},
+    {"id": "S06", "publisher": "Phoenix Contact", "title": "UT 4, part 3044102", "url": "https://www.phoenixcontact.com/en-us/products/feed-through-terminal-block-ut-4-3044102", "locator": "Connection data: two equal flexible conductors with TWIN ferrule with plastic sleeve; Mounting; Dimensions"},
+    {"id": "S07", "publisher": "Socomec", "title": "Application Guide 2017", "url": "https://emea.socomec.com/sites/default/files/2024-02/URI_ELECTRICAL-INSTALLATION-GUIDE_2017-01_DCG112053i_EN-i.pdf", "locator": "Printed pages 117–118, Enclosures / Thermal effects, 400 W cubicle example"},
+    {"id": "S08", "publisher": "Schneider Electric", "title": "Worked example of cable calculation", "url": "https://www.electrical-installation.org/enw/index.php?title=Worked_example_of_cable_calculation&oldid=29557", "locator": "Dimensioning circuit C7"}
+  ],
+  "review": {"status": "REVIEW_PENDING", "reviewer": null, "reviewed_at": null, "qualification": null, "decision": null, "signature": null}
+}

@@ -1,5 +1,6 @@
 /** Versioned operation transport; preview never grants commit authority. */
 import type { DirtyStage, DocumentProvenance, ResolvedDocument, SchematicPoint } from './document';
+import type { LoadSchedule } from './loads';
 
 export interface OperationCommit {
   schema_version: '1.0.0'; status: 'COMMITTED'; persisted: true;
@@ -64,7 +65,7 @@ export type Operation = OperationBase & (
   | { type: 'RotateComponent'; target: { cem_component_id: string; pdm_component_id: string };
       parameters: { rotation_deg: number }; affected_models?: ['pdm'] }
   | { type: 'UpdateRequirement'; target: { requirement_id: string };
-      parameters: { value: number | string | boolean | null }; affected_models?: ['requirements'] }
+      parameters: { value: number | string | boolean | LoadSchedule | null }; affected_models?: ['requirements'] }
   | { type: 'ChangeComponentRating'; target: { cem_component_id: string };
       parameters: { catalog_id: string; component_version_id: string; current_rating: number }; affected_models?: ['cem'] }
   | { type: 'ResizeEnclosure'; target: { enclosure_id: string };

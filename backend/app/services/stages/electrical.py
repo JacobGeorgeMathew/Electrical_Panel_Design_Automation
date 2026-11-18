@@ -121,7 +121,7 @@ class PinnedComponents(FrozenContract):
 
 class RequirementsInput(FrozenContract):
     context: ElectricalContext
-    algorithm_version: Literal['db-requirements-1'] = 'db-requirements-1'
+    algorithm_version: Literal['db-requirements-2'] = 'db-requirements-2'
     archetype: Literal['DB'] = 'DB'
     answers: Snapshot[dict[str, Any]]
     rules: PinnedRules
@@ -142,7 +142,7 @@ class RequirementsOutput(FrozenContract):
 
 class CalculationsInput(FrozenContract):
     context: ElectricalContext
-    algorithm_version: Literal['db-calculations-1'] = 'db-calculations-1'
+    algorithm_version: Literal['db-calculations-2'] = 'db-calculations-2'
     requirements: RequirementsOutput
 
 

@@ -2,6 +2,8 @@ import json
 import os
 import math
 from typing import Any, Dict, List, Tuple
+from pydantic import ValidationError
+from app.models.loads import LoadSchedule
 from app.models.requirements import (
     DependencyRule,
     QuestionSchema,
@@ -39,7 +41,11 @@ class RequirementEngine:
     def get_questions(self, archetype: str = "DB") -> List[QuestionSchema]:
         tmpl = self.get_template(archetype)
         questions_raw = tmpl.get("questions", [])
-        return [QuestionSchema(**q) for q in questions_raw]
+        questions = [QuestionSchema(**q) for q in questions_raw]
+        if not any(q.id == 'load_schedule' for q in questions):
+            questions.append(QuestionSchema(id='load_schedule', label='Per-feeder loads and evidence',
+                                            type='load_schedule', required=False))
+        return questions
 
     def evaluate_dependencies(self, questions: List[QuestionSchema], current_values: Dict[str, Any]) -> List[QuestionSchema]:
         visible_questions = []
@@ -68,7 +74,8 @@ class RequirementEngine:
                 visible_questions.append(q)
         return visible_questions
 
-    def validate_requirements(self, project_id: str, archetype: str, values: Dict[str, Any]) -> RequirementSet:
+    def validate_requirements(self, project_id: str, archetype: str, values: Dict[str, Any],
+                              *, check_load_readiness: bool = True) -> RequirementSet:
         questions = self.get_questions(archetype)
         items = []
         errors = []
@@ -84,6 +91,23 @@ class RequirementEngine:
             errors.append(f"Unknown requirement field '{unknown}'.")
 
         for q in questions:
+            if q.id == 'load_schedule':
+                if q.id not in values:
+                    warnings.append('Legacy DB assumptions apply: fixed diversity, feeder mix, wire and thermal estimates; actual loads are unspecified.')
+                    continue
+                try:
+                    schedule = LoadSchedule.model_validate(values[q.id])
+                except ValidationError:
+                    errors.append('Load schedule has invalid units, values, states, IDs or evidence references.')
+                    continue
+                missing = schedule.calculation_errors(effective_values.get('num_feeders'), effective_values.get('phases'))
+                if check_load_readiness:
+                    errors.extend(missing)
+                items.append(RequirementItem(id=q.id, label=q.label, value=schedule,
+                    state=RequirementState.MISSING if missing else RequirementState.CONFIRMED,
+                    source='USER', message='Incomplete load schedule; save as draft.' if missing else
+                    'Evidence states do not establish method or engineering approval.'))
+                continue
             if q.id not in visible_ids:
                 items.append(RequirementItem(
                     id=q.id,

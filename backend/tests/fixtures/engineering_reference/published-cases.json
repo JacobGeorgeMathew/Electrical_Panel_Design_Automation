@@ -1,0 +1,36 @@
+{
+  "schema_version": "1.0.0",
+  "cases": [
+    {
+      "id": "publisher-voltage-normal", "kind": "normal", "source_ids": ["S05"], "origin": "PUBLISHER_WORKED_RESULT",
+      "inputs": {"voltage_v": 400, "current_a": 100, "power_factor": 0.8, "length_m": 50, "copper_section_mm2": 35, "coefficient_v_per_a_km": 1, "upstream_drop_v": 10},
+      "expected": {"cable_drop_v": 5, "total_drop_v": 15, "total_drop_pct": 3.75}, "absolute_tolerance": 0.001,
+      "scope": "Steady balanced three-phase example only; excludes motor starting and project limit approval."
+    },
+    {
+      "id": "publisher-current-normal", "kind": "normal", "source_ids": ["S08"], "origin": "PUBLISHER_WORKED_RESULT",
+      "inputs": {"active_power_kw": 140, "line_voltage_v": 400, "power_factor": 0.85},
+      "expected": {"current_a": 238}, "absolute_tolerance": 0.5,
+      "scope": "Balanced three-phase active power input, not shaft output; publisher-rounded current only."
+    },
+    {
+      "id": "publisher-terminal-boundary", "kind": "boundary", "source_ids": ["S06"], "origin": "INFERENCE_FROM_PUBLISHER_LIMIT",
+      "inputs": {"part": "3044102", "conductor_count": 2, "class": "flexible", "ferrule": "TWIN with plastic sleeve", "each_section_mm2": 2.5},
+      "expected": {"section_within_listed_range": true},
+      "scope": "Equality with upper connection-section limit only; joint current rating remains unresolved."
+    },
+    {
+      "id": "publisher-terminal-infeasible", "kind": "infeasible", "source_ids": ["S06"], "origin": "INFERENCE_FROM_PUBLISHER_LIMIT",
+      "inputs": {"part": "3044102", "conductor_count": 2, "class": "flexible", "ferrule": "TWIN with plastic sleeve", "each_section_mm2": 4},
+      "expected": {"section_within_listed_range": false},
+      "scope": "Exceeds this TWIN-ferrule configuration; another single-conductor rating cannot override it."
+    },
+    {
+      "id": "publisher-passive-thermal", "kind": "infeasible", "source_ids": ["S07"], "origin": "PUBLISHER_WORKED_RESULT",
+      "inputs": {"loss_w": 400, "effective_area_m2": 2.08, "k_w_per_m2_k": 5.5, "ambient_degc": 35, "desired_max_internal_degc": 55},
+      "expected": {"rise_k": 35, "internal_degc": 70, "passive_temperature_screen": false}, "absolute_tolerance": 0.05,
+      "scope": "Source's blocked-side/back metal cubicle; rounded source values; excludes preceding inconsistent device-loss step."
+    }
+  ],
+  "review": {"status": "REVIEW_PENDING", "reviewer": null, "reviewed_at": null, "decision": null, "signature": null}
+}

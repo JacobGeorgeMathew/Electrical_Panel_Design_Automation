@@ -1,0 +1,86 @@
+{
+  "schema_version": "1.0.0",
+  "author": "Codex, agent-prepared arithmetic; independent human calculation/review pending",
+  "origin": "SYNTHETIC_WORKSHEET_NOT_APPLICATION_OUTPUT",
+  "cases": [
+    {
+      "id": "db-screen-normal", "kind": "normal", "source_ids": ["S01", "S03", "S04", "S06", "S07"],
+      "demand": {
+        "loads": [
+          {"feeder_id": "F1", "load_id": "L1", "phase": "L1", "current_a": 10, "demand_factor": 0.8},
+          {"feeder_id": "F2", "load_id": "L2", "phase": "L2", "current_a": 12, "demand_factor": 0.75},
+          {"feeder_id": "F3", "load_id": "L3", "phase": "L3", "current_a": 8, "demand_factor": 1},
+          {"feeder_id": "F4", "load_id": "L4", "phase": "BALANCED_3P", "current_a": 4, "demand_factor": 1}
+        ],
+        "reserve_fraction": 0.1, "expected_phase_a": [12, 13, 12], "expected_reserved_max_a": 14.3,
+        "worksheet": "L1: 10*0.8+4=12 A; L2: 12*0.75+4=13 A; L3: 8+4=12 A. Separate reserve: 13*1.1=14.3 A. Factors are synthetic scenario inputs, not source recommendations."
+      },
+      "protection_conductor": {
+        "design_a": 13, "device_a": 16, "reference_capacity_a": 28, "temperature_factor": 0.87, "group_factor": 0.8,
+        "expected_capacity_a": 19.488, "device_i2_a": 23.2, "fault_ka": 8, "interrupting_ka": 10,
+        "expected_current_screen": true, "expected_interrupting_screen": true,
+        "worksheet": "Synthetic table row 28*0.87*0.8=19.488 A. 13<=16<=19.488; 23.2<=1.45*19.488=28.2576 A; 8<=10 kA. No source/product approval for this fictitious breaker/table combination."
+      },
+      "terminal_mounting": {
+        "part": "3044102", "conductor_count": 2, "class": "flexible", "ferrule": "TWIN with plastic sleeve", "each_section_mm2": 1.5,
+        "rail": "NS 35/7.5", "expected_section_screen": true, "expected_mounting_screen": true,
+        "worksheet": "Connection configuration lies inside S06's listed 0.5..2.5 mm2 range and rail profile is listed. Does not establish joint current capacity or whole assembly suitability."
+      },
+      "thermal": {
+        "device_losses_w": [10, 8], "conductor_loss_w": 10.14, "expected_total_w": 28.14,
+        "effective_area_m2": 2, "k_w_per_m2_k": 5.5, "ambient_degc": 35, "limit_degc": 45,
+        "expected_rise_k": 2.5581818182, "expected_internal_degc": 37.5581818182, "expected_screen": true,
+        "worksheet": "Separate fictitious balanced 13 A loss segment: 3*13^2*0.02 ohm=10.14 W; total=28.14 W. 28.14/(5.5*2)=2.5581818182 K. Independent scenario, not a solved PDM or the unbalanced demand network above."
+      },
+      "absolute_tolerance": 0.000001, "whole_panel_status": "UNRESOLVED"
+    },
+    {
+      "id": "db-screen-boundary", "kind": "boundary", "source_ids": ["S03", "S04", "S06", "S07"],
+      "protection_conductor": {
+        "design_a": 32, "device_a": 32, "reference_capacity_a": 32, "temperature_factor": 1, "group_factor": 1,
+        "expected_capacity_a": 32, "device_i2_a": 46.4, "fault_ka": 10, "interrupting_ka": 10,
+        "expected_current_screen": true, "expected_interrupting_screen": true,
+        "worksheet": "Equality: Ib=In=Iz=32 A; I2=1.45*Iz=46.4 A; fault=breaking=10 kA. Equality only for the declared screen; no measurement/uncertainty margin is inferred."
+      },
+      "terminal_mounting": {
+        "part": "3044102", "conductor_count": 2, "class": "flexible", "ferrule": "TWIN with plastic sleeve", "each_section_mm2": 2.5,
+        "rail": "NS 35/15", "expected_section_screen": true, "expected_mounting_screen": true,
+        "worksheet": "Exact maximum listed TWIN-ferrule section; listed alternative rail. Connection current remains a separate unresolved predicate."
+      },
+      "thermal": {
+        "device_losses_w": [40, 15], "conductor_loss_w": 0, "expected_total_w": 55,
+        "effective_area_m2": 2, "k_w_per_m2_k": 5.5, "ambient_degc": 40, "limit_degc": 45,
+        "expected_rise_k": 5, "expected_internal_degc": 45, "expected_screen": true,
+        "worksheet": "55/(5.5*2)=5 K; 40+5=45 degC equals a synthetic limit. Zero conductor loss is an isolated-screen input, not a whole-panel omission rule."
+      },
+      "absolute_tolerance": 0.000001, "whole_panel_status": "UNRESOLVED"
+    },
+    {
+      "id": "db-screen-infeasible", "kind": "infeasible", "source_ids": ["S03", "S04", "S06", "S07"],
+      "protection_conductor": {
+        "design_a": 25, "device_a": 16, "reference_capacity_a": 20, "temperature_factor": 1, "group_factor": 0.7,
+        "expected_capacity_a": 14, "device_i2_a": 23.2, "fault_ka": 11, "interrupting_ka": 10,
+        "expected_current_screen": false, "expected_interrupting_screen": false,
+        "worksheet": "20*1*0.7=14 A. 25>16 and 16>14; 23.2>1.45*14=20.3 A; 11>10 kA. Known screen failures, not missing-data defaults."
+      },
+      "terminal_mounting": {
+        "part": "3044102", "conductor_count": 2, "class": "flexible", "ferrule": "TWIN with plastic sleeve", "each_section_mm2": 4,
+        "rail": "NS 15", "expected_section_screen": false, "expected_mounting_screen": false,
+        "worksheet": "Each 4 mm2 exceeds listed TWIN configuration maximum 2.5 mm2; NS 15 is outside the listed NS 35 profiles. No adapter or alternative evidence supplied."
+      },
+      "thermal": {
+        "device_losses_w": [40, 16], "conductor_loss_w": 0, "expected_total_w": 56,
+        "effective_area_m2": 2, "k_w_per_m2_k": 5.5, "ambient_degc": 40, "limit_degc": 45,
+        "expected_rise_k": 5.0909090909, "expected_internal_degc": 45.0909090909, "expected_screen": false,
+        "worksheet": "56/(5.5*2)=5.0909090909 K; internal=45.0909090909 degC, strictly above 45. Rounding to whole degrees cannot pass this screen."
+      },
+      "absolute_tolerance": 0.000001, "whole_panel_status": "UNRESOLVED"
+    }
+  ],
+  "unresolved_cases": [
+    {"id": "missing-fault", "missing": "prospective_fault_ka", "expected": "UNRESOLVED"},
+    {"id": "missing-terminal-configuration", "missing": "count_material_ferrule_capacity_evidence", "expected": "UNRESOLVED"},
+    {"id": "unsupported-hotspot", "unsupported": "temperature_hotspot_from_scalar_w_per_l", "expected": "UNRESOLVED"}
+  ],
+  "review": {"status": "REVIEW_PENDING", "reviewer": null, "reviewed_at": null, "decision": null, "signature": null}
+}
