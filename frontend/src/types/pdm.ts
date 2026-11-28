@@ -33,6 +33,9 @@ export interface PhysicalComponent {
   color_hex: string;
   terminals: { id: string; x: number; y: number; z: number; [key: string]: any }[];
   geometry?: PanelPrimitive[];
+  mounting_constraint?: {interface:'DIN'|'PLATE';local_anchor:Position3D;support_offset_y_mm:number;support_offset_z_mm:number};
+  access_envelopes?: {local_min:Position3D;local_max:Position3D}[];
+  placement_locked?: boolean;
 }
 
 export interface PanelPrimitive {
@@ -45,6 +48,9 @@ export interface CableDuct {
   id: string; label: string; x: number; y: number; z: number; width: number; height: number; depth: number;
   catalog_id: string; component_version_id?: string; orientation: string; wall_mm: number;
   capacity_pct: number; max_fill_pct: number; wire_area_mm2: number; usable_area_mm2: number; route_ids: string[];
+  capacity_contract?: {component_version_id:string;section:import('./catalogEngineering').CatalogValue<{
+    internal_width_mm:number;internal_depth_mm:number;maximum_fill_pct:number;minimum_wire_separation_mm:number;permitted_class_groups:string[][];wall_mm?:number}>;
+    evidence:import('./catalogEngineering').CatalogEvidence[]};
 }
 export interface PanelAccessory {
   id: string; catalog_id: string; component_version_id?: string; name: string; category: string;

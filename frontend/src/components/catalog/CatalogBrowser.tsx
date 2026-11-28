@@ -72,6 +72,9 @@ export function CatalogBrowser(){
           {preview?.url?<div className="my-3 h-48 rounded bg-slate-950"><Canvas camera={{position:[0.2,0.2,0.3]}}><ambientLight intensity={1}/><directionalLight position={[2,3,4]} intensity={2}/><Bounds fit clip observe><AssetObject url={assetUrl(preview.url)}/></Bounds><OrbitControls makeDefault/></Canvas></div>:<p className="my-3 text-xs text-amber-300">3D preview is unavailable.</p>}
           <dl className="mt-3 grid grid-cols-2 gap-2 text-xs"><dt className="text-slate-400">Manufacturer</dt><dd>{detail.manufacturer||'Unspecified'}</dd><dt className="text-slate-400">Rated current</dt><dd>{detail.current_rating} A</dd><dt className="text-slate-400">Rated voltage</dt><dd>{detail.rated_voltage_v??'Unspecified'} V</dd><dt className="text-slate-400">Breaking capacity</dt><dd>{detail.breaking_capacity} kA</dd><dt className="text-slate-400">Mounting</dt><dd>{detail.mounting}</dd><dt className="text-slate-400">Terminals</dt><dd>{detail.terminals.length}</dd></dl>
           <section aria-label="Add catalog component" className="mt-4 text-xs">
+            {detail.category==='ENCLOSURE'&&detail.code===project.pdm?.enclosure_id&&<button className="editor-tool" disabled={!canEditEngineering()} onClick={()=>{
+              if(proposeOperation({type:'OptimizePlacement',target:{id:project.pdm!.id},parameters:{enclosure_component_version_id:detail.component_version_id}},['pdm']))void useCommandStore.getState().previewProposal();
+            }}>Preview optimized placement in this enclosure</button>}
             <h4>Add exact catalog version to working panel</h4>
             <p>All catalog terminals remain unconnected: {detail.terminals.map(t=>String(t.id)).join(', ')}. Review placement and downstream dirty stages before Apply.</p>
             <fieldset disabled={!canEditEngineering()}>

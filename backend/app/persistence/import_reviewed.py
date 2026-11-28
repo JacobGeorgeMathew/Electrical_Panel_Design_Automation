@@ -32,6 +32,7 @@ class CatalogRecord(ContractModel):
     version_no: int = Field(ge=1, strict=True)
     geometry: CatalogValue[CatalogGeometry] = Field(default_factory=CatalogValue[CatalogGeometry])
     engineering_contract: EngineeringCatalogContract
+    runtime_role: Literal['DEVICE','ENCLOSURE','HARDWARE','CONDUCTOR'] | None = Field(default=None,exclude_if=lambda v:v is None)
 
     @model_validator(mode='after')
     def geometry_evidence(self):
@@ -39,6 +40,20 @@ class CatalogRecord(ContractModel):
         for ref in self.geometry.evidence_ids:
             if ref not in sources or (self.geometry.state == 'REVIEWED' and sources[ref].review is None):
                 raise ValueError('Geometry requires matching source evidence and review state.')
+        if self.runtime_role=='ENCLOSURE' and self.category!='ENCLOSURE':
+            raise ValueError('Enclosure runtime role requires ENCLOSURE category.')
+        geometry=self.geometry.value;contract=self.engineering_contract
+        if geometry is not None and contract.enclosure is not None and contract.enclosure.value is not None:
+            frame=contract.enclosure.value
+            if (frame.mounting_plate_offset_x+frame.mounting_plate_width>geometry.width.value
+                    or frame.mounting_plate_offset_y+frame.mounting_plate_height>geometry.height.value
+                    or frame.mounting_plate_offset_z>=geometry.depth.value or any(z.z_max>geometry.depth.value for z in frame.zones)):
+                raise ValueError('Reviewed mounting plate frame exceeds its enclosure.')
+        if geometry is not None and contract.duct is not None and contract.duct.value is not None and contract.duct.value.wall_mm is not None:
+            section=contract.duct.value
+            if (section.internal_width_mm>min(geometry.width.value,geometry.height.value)-2*section.wall_mm
+                    or section.internal_depth_mm>geometry.depth.value-2*section.wall_mm):
+                raise ValueError('Reviewed duct section exceeds its physical interior.')
         return self
 
     @property
@@ -116,7 +131,8 @@ def stable(key):
 
 def _version_values(sample, record, component_id):
     geometry = record.geometry.value
-    return dict(id=stable('version:' + sample.sample_id + ':' + record.key),
+    version_id=stable('version:' + sample.sample_id + ':' + record.key)
+    values=dict(id=version_id,
                 component_id=component_id, version_no=record.version_no, status='PUBLISHED',
                 width_mm=geometry.width.value if geometry else None,
                 height_mm=geometry.height.value if geometry else None,
@@ -125,6 +141,28 @@ def _version_values(sample, record, component_id):
                 specification={'import_source': 'reviewed-catalog-v1', 'sample_id': sample.sample_id,
                                'record_sha256': content_hash(record.model_dump(mode='json')),
                                'geometry': record.geometry.model_dump(mode='json')})
+    spec=values['specification'];contract=record.engineering_contract
+    if record.runtime_role is not None:spec['runtime_role']=record.runtime_role
+    if record.runtime_role in ('DEVICE','CONDUCTOR'):spec['engine_component']=True
+    if record.runtime_role=='ENCLOSURE' and contract.enclosure is not None and contract.enclosure.state=='REVIEWED' and record.geometry.state=='REVIEWED':
+        frame=contract.enclosure.value
+        if (frame.mounting_plate_offset_x+frame.mounting_plate_width>geometry.width.value
+                or frame.mounting_plate_offset_y+frame.mounting_plate_height>geometry.height.value
+                or frame.mounting_plate_offset_z>=geometry.depth.value):
+            raise ValueError('Reviewed mounting plate frame exceeds its enclosure.')
+        spec.update(frame.model_dump(exclude={'unit'}))
+    if record.runtime_role=='HARDWARE' and record.category=='WIRE_DUCT' and contract.duct is not None and contract.duct.state=='REVIEWED' and record.geometry.state=='REVIEWED':
+        from app.models.pdm import DuctCapacityContract
+        section=contract.duct.value
+        if section.wall_mm is not None:
+            if (section.internal_width_mm>min(geometry.width.value,geometry.height.value)-2*section.wall_mm
+                    or section.internal_depth_mm>geometry.depth.value-2*section.wall_mm):
+                raise ValueError('Reviewed duct section exceeds its physical interior.')
+            capacity=DuctCapacityContract(component_version_id=str(version_id),section=contract.duct,evidence=contract.evidence)
+            spec['hardware_component']=True
+            spec['parameters']=dict(wall_mm=section.wall_mm,max_fill_pct=section.maximum_fill_pct,
+                capacity_contract=capacity.model_dump(mode='json'))
+    return values
 
 
 def _children(record):

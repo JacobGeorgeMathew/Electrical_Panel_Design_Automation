@@ -60,7 +60,10 @@ export interface TerminalCatalogData {
 export interface PermittedOrientation {
   x: number; y: number; z: number; unit: 'deg'; rotation_order: 'XYZ';
 }
-export interface MountingOption {code: string; interface: string; conditions: string;}
+export interface MountingOption {code: string; interface: string; conditions: string;
+  geometry?: CatalogValue<{constraint:NonNullable<import('./pdm').PhysicalComponent['mounting_constraint']>;
+    access_envelopes:NonNullable<import('./pdm').PhysicalComponent['access_envelopes']>}>;
+}
 export interface MountingCatalogData {
   permitted_mountings: CatalogValue<MountingOption[]>;
   permitted_orientations: CatalogValue<PermittedOrientation[]>;
@@ -79,4 +82,9 @@ export interface EngineeringCatalogContract {
   mounting: MountingCatalogData | null;
   heat_loss: CatalogValue<HeatLossRating[]>;
   evidence: CatalogEvidence[];
+  enclosure?:CatalogValue<{unit:'mm';mounting_plate_width:number;mounting_plate_height:number;
+    mounting_plate_offset_x:number;mounting_plate_offset_y:number;mounting_plate_offset_z:number;
+    ip_rating:string;max_thermal_dissipation:number;zones:import('./pdm').PhysicalZone[]}>;
+  duct?:CatalogValue<{internal_width_mm:number;internal_depth_mm:number;maximum_fill_pct:number;
+    minimum_wire_separation_mm:number;permitted_class_groups:string[][];wall_mm?:number}>;
 }

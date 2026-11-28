@@ -219,4 +219,10 @@ class ComponentSelector:
                 terminals=term.get("terminals", [])
             ))
 
+        for component in selected:
+            row = self.comp_repo.get_by_id(component.catalog_id)
+            if row and row.get('engineering_contract') is not None:
+                component.engineering_contract = ComponentRef.model_validate({
+                    **component.model_dump(), 'engineering_contract': row['engineering_contract']}).engineering_contract
+                component.component_version_id = row.get('component_version_id')
         return selected

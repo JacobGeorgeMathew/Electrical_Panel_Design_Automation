@@ -3,6 +3,8 @@ from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 from app.models.requirements import RequirementItem
 from app.models.electrical_graph import ElectricalGraphModel
+from app.models.catalog_engineering import EngineeringCatalogContract
+from app.models.identity import ContractModel, StableID
 
 
 class CEMState(str, Enum):
@@ -53,6 +55,12 @@ class ComponentRef(BaseModel):
     cad_model: str
     quantity: int = 1
     terminals: List[Dict[str, Any]] = Field(default_factory=list)
+    engineering_contract: Optional[EngineeringCatalogContract] = Field(default=None, exclude_if=lambda v: v is None)
+
+
+class ConductorCatalogReference(ContractModel):
+    component_version_id: StableID
+    engineering: EngineeringCatalogContract
 
 
 class ConnectionRef(BaseModel):
@@ -68,6 +76,10 @@ class ConnectionRef(BaseModel):
     insulation_diameter_mm: Optional[float] = Field(default=None, gt=0, allow_inf_nan=False)
     insulation_type: Optional[str] = None
     minimum_bend_radius_mm: Optional[float] = Field(default=None, gt=0, allow_inf_nan=False)
+    conductor_catalog: Optional[ConductorCatalogReference] = Field(default=None,exclude_if=lambda v:v is None)
+    conductor_class: Optional[str] = Field(default=None,exclude_if=lambda v:v is None)
+    termination: Optional[str] = Field(default=None,exclude_if=lambda v:v is None)
+    design_current_a: Optional[float] = Field(default=None,ge=0,allow_inf_nan=False,exclude_if=lambda v:v is None)
 
 
 class NetRef(BaseModel):

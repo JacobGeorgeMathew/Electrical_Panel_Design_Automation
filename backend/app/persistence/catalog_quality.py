@@ -28,6 +28,10 @@ def audit_catalog_record(row, terminals=(), mounts=(), provenance=None):
             for name in type(value).model_fields:
                 if name not in {'schema_version', 'evidence'}:
                     child = getattr(value, name)
+                    # New physical sections are role-specific additions, not
+                    # missing conductor/device data on every historical record.
+                    if isinstance(value,EngineeringCatalogContract) and name in {'enclosure','duct'} and child is None:
+                        continue
                     if child is None:
                         finding(f'{path}.{name}', 'MISSING', 'Section is unknown; applicability is not established.')
                     else:
@@ -68,6 +72,19 @@ def audit_catalog_record(row, terminals=(), mounts=(), provenance=None):
     try:
         contract = EngineeringCatalogContract.model_validate(payload) if payload is not None else EngineeringCatalogContract()
         traced(contract, 'engineering_contract')
+        role=spec.get('runtime_role')
+        if role=='ENCLOSURE' and contract.enclosure is None:
+            finding('engineering_contract.enclosure','MISSING','Runtime enclosure role requires reviewed cabinet frame and zone data.')
+        if role=='HARDWARE' and row.get('category_code')=='WIRE_DUCT':
+            if contract.duct is None:
+                finding('engineering_contract.duct','MISSING','Runtime duct role requires reviewed section and segregation data.')
+            elif contract.duct.value is not None and contract.duct.value.wall_mm is None:
+                finding('engineering_contract.duct.value.wall_mm','MISSING','Runtime duct geometry requires explicit wall thickness.')
+        if role=='DEVICE' and contract.mounting is not None:
+            for option in contract.mounting.permitted_mountings.value or []:
+                if option.geometry is None:
+                    finding(f'engineering_contract.mounting[{option.code}].geometry','MISSING','Physical operations require explicit mounting datum and access geometry.')
+                else:traced(option.geometry,f'engineering_contract.mounting[{option.code}].geometry')
         if contract.terminals is None:
             for terminal in sorted(terminals, key=lambda item: item['id']):
                 for field in ('position', 'capacities'):
@@ -82,7 +99,7 @@ def audit_catalog_record(row, terminals=(), mounts=(), provenance=None):
 def audit_catalog(database):
     """Read every published version, including historical pins, without writes."""
     with database.sessions() as session:
-        rows = [dict(row) for row in session.execute(select(m.component_versions, m.components.c.code)
+        rows = [dict(row) for row in session.execute(select(m.component_versions, m.components.c.code,m.components.c.category_code)
                 .join(m.components, m.components.c.id == m.component_versions.c.component_id)
                 .where(m.component_versions.c.status == 'PUBLISHED')
                 .order_by(m.components.c.code, m.component_versions.c.version_no)).mappings()]

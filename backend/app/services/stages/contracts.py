@@ -292,7 +292,7 @@ STAGE_REGISTRY = StageRegistry(stages=(
     stage('routes', (
         result('placement', 'placement', *ENCLOSURE_PATHS, 'pdm.components', 'pdm.rails', 'pdm.ducts', 'pdm.zones'),
         result('connectivity', 'connectivity', 'cem.connections', 'cem.nets'),
-        source('policy', 'pdm.validation_policy', 'pins.validation_policy_version'),
+        source('policy', 'pdm.validation_policy', 'pins.validation_policy_version', 'pdm.construction.routing_policy'),
     ), (('routes', ('pdm.routes', 'pdm.ducts.*.route_ids', 'pdm.ducts.*.wire_area_mm2',
                    'pdm.ducts.*.capacity_pct')),), ('placement', 'connectivity'),
         ('physical_constraints', 'routing', 'connected_duct_network', 'terminal_endpoints', 'finite_wire_geometry')),

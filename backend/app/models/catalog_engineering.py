@@ -5,52 +5,13 @@ Positions are relative to the component's local origin in millimetres, not PDM
 enclosure coordinates. Review records attest to supplied human evidence; software
 validation cannot authenticate a reviewer or grant engineering/data rights.
 """
-from typing import Generic, Literal, TypeVar
+from typing import Literal
 
-from pydantic import AwareDatetime, Field, model_validator
+from pydantic import Field, model_validator
 
 from app.models.identity import ContractModel, StableID, require_reference, unique_ids
-
-T = TypeVar('T')
-
-
-class CatalogReview(ContractModel):
-    reviewer: str = Field(min_length=1, pattern=r'\S')
-    reviewed_at: AwareDatetime
-    decision_reference: str = Field(min_length=1, pattern=r'\S')
-    scope: str = Field(min_length=1, pattern=r'\S')
-
-
-class CatalogEvidence(ContractModel):
-    id: StableID
-    kind: Literal['MANUFACTURER', 'TEST', 'ENGINEERING_DECISION', 'LEGACY_NOMINAL']
-    reference: str = Field(min_length=1, pattern=r'\S')
-    locator: str | None = Field(default=None, min_length=1, pattern=r'\S')
-    source_sha256: str | None = Field(default=None, pattern=r'^[0-9a-f]{64}$')
-    usage_permission_reference: str | None = Field(default=None, min_length=1, pattern=r'\S')
-    review: CatalogReview | None = None
-
-    @model_validator(mode='after')
-    def reviewed_source(self):
-        if self.review is not None and (self.kind == 'LEGACY_NOMINAL' or not all((
-                self.locator, self.source_sha256, self.usage_permission_reference))):
-            raise ValueError('Reviewed evidence requires a located, hashed, permitted source; nominal data cannot be reviewed.')
-        return self
-
-
-class CatalogValue(ContractModel, Generic[T]):
-    state: Literal['MISSING', 'UNVERIFIED', 'REVIEWED'] = 'MISSING'
-    value: T | None = None
-    evidence_ids: list[StableID] = Field(default_factory=list)
-
-    @model_validator(mode='after')
-    def consistent_value(self):
-        if (self.state == 'MISSING') != (self.value is None):
-            raise ValueError('MISSING requires null; supplied values require an explicit evidence state.')
-        if self.value is not None and not self.evidence_ids:
-            raise ValueError('Supplied values require evidence, including unverified nominal values.')
-        unique_ids(self.evidence_ids, 'evidence_ids')
-        return self
+from app.models.pdm import AccessEnvelope, MountingConstraint, DuctSection, PhysicalZone
+from app.models.catalog_evidence import CatalogEvidence, CatalogReview, CatalogValue
 
 
 class Length(ContractModel):
@@ -139,10 +100,16 @@ class PermittedOrientation(ContractModel):
     rotation_order: Literal['XYZ'] = 'XYZ'
 
 
+class MountingGeometry(ContractModel):
+    constraint: MountingConstraint
+    access_envelopes: list[AccessEnvelope]
+
+
 class MountingOption(ContractModel):
     code: StableID
     interface: str = Field(min_length=1, pattern=r'\S')
     conditions: str = Field(min_length=1, pattern=r'\S')
+    geometry: CatalogValue[MountingGeometry] | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class MountingCatalogData(ContractModel):
@@ -158,6 +125,28 @@ class HeatLossRating(ContractModel):
     conditions: str = Field(min_length=1, pattern=r'\S')
 
 
+class CabinetGeometry(ContractModel):
+    unit: Literal['mm'] = 'mm'
+    mounting_plate_width: float = Field(strict=True,gt=0)
+    mounting_plate_height: float = Field(strict=True,gt=0)
+    mounting_plate_offset_x: float = Field(strict=True,ge=0)
+    mounting_plate_offset_y: float = Field(strict=True,ge=0)
+    mounting_plate_offset_z: float = Field(strict=True,ge=0)
+    ip_rating: StableID
+    max_thermal_dissipation: float = Field(strict=True,ge=0)
+    zones: list[PhysicalZone] = Field(min_length=1)
+
+    @model_validator(mode='after')
+    def contained_zones(self):
+        unique_ids((z.name for z in self.zones),'cabinet.zones')
+        for z in self.zones:
+            if (z.x_min<self.mounting_plate_offset_x or z.x_max>self.mounting_plate_offset_x+self.mounting_plate_width
+                    or z.y_min<self.mounting_plate_offset_y or z.y_max>self.mounting_plate_offset_y+self.mounting_plate_height
+                    or z.z_min<self.mounting_plate_offset_z or z.x_min>=z.x_max or z.y_min>=z.y_max or z.z_min>=z.z_max):
+                raise ValueError('Cabinet functional zones must have positive extents inside its mounting frame.')
+        return self
+
+
 class EngineeringCatalogContract(ContractModel):
     schema_version: Literal['1.0.0'] = '1.0.0'
     # Null sections mean unknown, not inapplicable. [] records no declared entries.
@@ -166,6 +155,8 @@ class EngineeringCatalogContract(ContractModel):
     mounting: MountingCatalogData | None = None
     heat_loss: CatalogValue[list[HeatLossRating]] = Field(default_factory=CatalogValue[list[HeatLossRating]])
     evidence: list[CatalogEvidence] = Field(default_factory=list)
+    enclosure: CatalogValue[CabinetGeometry] | None = Field(default=None,exclude_if=lambda v:v is None)
+    duct: CatalogValue[DuctSection] | None = Field(default=None,exclude_if=lambda v:v is None)
 
     @model_validator(mode='after')
     def references_and_reviews(self):

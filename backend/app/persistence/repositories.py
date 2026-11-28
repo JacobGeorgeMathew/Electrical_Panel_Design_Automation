@@ -158,13 +158,17 @@ class CatalogRepository:
         return [{**self._component(r),'id':r['code']} for r in rows if r['category_code']!='ENCLOSURE']
 
     def hardware_catalog(self):
-        rows=self.s.execute(self._query().where(m.component_versions.c.specification['import_source'].astext=='panel-hardware-v1')
+        rows=self.s.execute(self._query().where(or_(m.component_versions.c.specification['import_source'].astext=='panel-hardware-v1',
+                            m.component_versions.c.specification['hardware_component'].as_boolean()==True))
                             .order_by(m.components.c.code)).mappings()
         return [self._component(r) for r in rows]
 
     def enclosures(self):
         rows=self.s.execute(self._query().where(m.components.c.category_code=='ENCLOSURE',
-            m.component_versions.c.specification['import_source'].astext=='legacy-json-v1').order_by(m.components.c.code)).mappings()
+            or_(m.component_versions.c.specification['import_source'].astext=='legacy-json-v1',
+                (m.component_versions.c.specification['runtime_role'].astext=='ENCLOSURE') &
+                (m.component_versions.c.engineering_contract['enclosure']['state'].astext=='REVIEWED') &
+                (m.component_versions.c.specification['geometry']['state'].astext=='REVIEWED'))).order_by(m.components.c.code)).mappings()
         result=[]
         for row in rows:
             c=self._component(row)

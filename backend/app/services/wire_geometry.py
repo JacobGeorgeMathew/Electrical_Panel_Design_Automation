@@ -61,7 +61,11 @@ def segment_hits_box(a,b,lo,hi):
 def build_wire_geometry(route,pdm):
     original=[(p.x,p.y,p.z) for p in route.waypoints]
     if route.wire_diameter_mm<=0 or not math.isfinite(route.wire_diameter_mm):raise ValueError('Invalid wire diameter.')
-    centerline,radii=circular_centerline(original,route.minimum_bend_radius_mm)
+    bend_radius=route.minimum_bend_radius_mm
+    if route.routing_algorithm=='duct-Manhattan-A*/data-v1':
+        if bend_radius is None:raise ValueError('Reviewed routing requires a declared minimum bend radius.')
+        bend_radius=max(bend_radius,route.wire_diameter_mm/2+.03)
+    centerline,radii=circular_centerline(original,bend_radius)
     # Validate a swept envelope in 3D, including sampled-arc error (< 0.02 mm here).
     radius=max(route.wire_diameter_mm/2,pdm.validation_policy.wire_clearance_mm)+.03
     for a,b in zip(centerline,centerline[1:]):
@@ -70,8 +74,10 @@ def build_wire_geometry(route,pdm):
         for c in pdm.components:
             # Terminal entry is explicitly allowed only in the endpoint device's
             # original straight lead envelope, not anywhere in its body.
-            lo=(c.position.x-radius,c.position.y-radius,c.position.z-radius)
-            hi=(c.position.x+c.width+radius,c.position.y+c.height+radius,c.position.z+c.depth+radius)
+            from app.geometry.transforms import component_bounds
+            lower,upper=component_bounds(c)
+            lo=tuple(v-radius for v in lower)
+            hi=tuple(v+radius for v in upper)
             if not segment_hits_box(a,b,lo,hi):continue
             endpoint=0 if c.cem_component_id==route.from_component else -1 if c.cem_component_id==route.to_component else None
             if endpoint is not None:

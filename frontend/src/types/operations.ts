@@ -64,6 +64,12 @@ export type Operation = OperationBase & (
       parameters: { position_mm: { x: number; y: number; z: number } }; affected_models?: ['pdm'] }
   | { type: 'RotateComponent'; target: { cem_component_id: string; pdm_component_id: string };
       parameters: { rotation_deg: number }; affected_models?: ['pdm'] }
+  | { type: 'SetPlacementLock'; target: { cem_component_id: string; pdm_component_id: string };
+      parameters: {locked:boolean}; affected_models?: ['pdm'] }
+  | { type:'OptimizePlacement';target:{id:string};parameters:{enclosure_component_version_id:string;candidate_sha256?:string|null};affected_models?:['pdm'] }
+  | { type: 'ModifyDINRail' | 'ModifyCableDuct'; target: {id:string}; parameters: {
+      position_mm:{x:number;y:number;z:number};length_mm:number;
+      relocations?:{target:{cem_component_id:string;pdm_component_id:string};position_mm:{x:number;y:number;z:number}}[]}; affected_models?: ['pdm'] }
   | { type: 'UpdateRequirement'; target: { requirement_id: string };
       parameters: { value: number | string | boolean | LoadSchedule | null }; affected_models?: ['requirements'] }
   | { type: 'ChangeComponentRating'; target: { cem_component_id: string };
@@ -121,7 +127,8 @@ export interface OperationPreview {
   changes: { operation_id: string; model: 'requirements' | 'cem' | 'pdm' | 'schematic'; target_id: string;
     before_sha256: string | null; after_sha256: string | null;
     changed_fields: ('position_mm' | 'terminals_mm' | 'rotation_deg' | 'value' | 'state' | 'source' | 'message' | 'validation' |
-      'component_catalog' | 'enclosure_catalog' | 'components' | 'cascade' | 'presentation' | 'connections')[] }[];
+      'component_catalog' | 'enclosure_catalog' | 'components' | 'cascade' | 'presentation' | 'connections' | 'infrastructure' | 'placement_lock' | 'optimization')[] }[];
+  objective_explanations?:Record<string,string>;
   required_checks: { code: 'requirement_rules' | 'physical_constraints' | 'routing' | 'physical_validation';
     status: 'UNRESOLVED' }[];
   dirty_stages: DirtyStage[];

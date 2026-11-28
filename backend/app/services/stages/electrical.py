@@ -265,6 +265,9 @@ def selection_stage(inputs: SelectionInput) -> SelectionOutput:
         row = by_catalog[component.catalog_id]
         for field in ('component_version_id', 'product_version_id', 'cad_model_version_id'):
             setattr(component, field, row.get(field))
+        if row.get('engineering_contract') is not None:
+            component.engineering_contract = ComponentRef.model_validate({
+                **component.model_dump(), 'engineering_contract': row['engineering_contract']}).engineering_contract
     _stage_ids((c.id for c in components), 'components')
     if inputs.accepted_components is not None:
         accepted = inputs.accepted_components.read()

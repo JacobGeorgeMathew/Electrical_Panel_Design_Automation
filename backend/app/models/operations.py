@@ -82,6 +82,58 @@ class RotateComponent(OperationBase):
     affected_models: tuple[Literal['pdm']] = ('pdm',)
 
 
+class Relocation(ContractModel):
+    target: MoveTarget
+    position_mm: PositionMM
+
+
+class InfrastructureTarget(ContractModel):
+    id: StableID
+
+
+class InfrastructureParameters(ContractModel):
+    position_mm: PositionMM
+    length_mm: float = Field(strict=True,gt=0)
+    relocations: list[Relocation] = Field(default_factory=list,max_length=100)
+
+
+class ModifyDINRail(OperationBase):
+    type: Literal['ModifyDINRail']
+    target: InfrastructureTarget
+    parameters: InfrastructureParameters
+    affected_models: tuple[Literal['pdm']] = ('pdm',)
+
+
+class ModifyCableDuct(OperationBase):
+    type: Literal['ModifyCableDuct']
+    target: InfrastructureTarget
+    parameters: InfrastructureParameters
+    affected_models: tuple[Literal['pdm']] = ('pdm',)
+
+
+class LockParameters(ContractModel):
+    locked: bool = Field(strict=True)
+
+
+class SetPlacementLock(OperationBase):
+    type: Literal['SetPlacementLock']
+    target: MoveTarget
+    parameters: LockParameters
+    affected_models: tuple[Literal['pdm']] = ('pdm',)
+
+
+class OptimizationParameters(ContractModel):
+    enclosure_component_version_id: StableID
+    candidate_sha256: SHA256 | None = None
+
+
+class OptimizePlacement(OperationBase):
+    type: Literal['OptimizePlacement']
+    target: InfrastructureTarget
+    parameters: OptimizationParameters
+    affected_models: tuple[Literal['pdm']] = ('pdm',)
+
+
 class RequirementTarget(ContractModel):
     requirement_id: StableID
 
@@ -275,7 +327,7 @@ class ApplyGeneration(OperationBase):
     affected_models: tuple[Literal['requirements'], Literal['cem'], Literal['pdm'], Literal['schematic']] = ('requirements', 'cem', 'pdm', 'schematic')
 
 
-Operation = Annotated[ApplyGeneration | MoveComponent | RotateComponent | UpdateRequirement | ChangeComponentRating | ResizeEnclosure | AddComponent | RemoveComponent | MoveSymbol | UpdateSchematicLabel | UpdateJunctionPresentation | ModifyElectricalConnection | RegenerateSchematic,
+Operation = Annotated[ApplyGeneration | MoveComponent | RotateComponent | ModifyDINRail | ModifyCableDuct | SetPlacementLock | OptimizePlacement | UpdateRequirement | ChangeComponentRating | ResizeEnclosure | AddComponent | RemoveComponent | MoveSymbol | UpdateSchematicLabel | UpdateJunctionPresentation | ModifyElectricalConnection | RegenerateSchematic,
                       Field(discriminator='type')]
 
 
@@ -333,7 +385,7 @@ class OperationChange(ContractModel):
     after_sha256: SHA256 | None
     changed_fields: list[Literal['position_mm', 'terminals_mm', 'rotation_deg', 'value', 'state', 'source',
                                  'message', 'validation', 'component_catalog', 'enclosure_catalog', 'components', 'cascade',
-                                 'presentation', 'connections']]
+                                 'presentation', 'connections', 'infrastructure', 'placement_lock', 'optimization']]
 
 
 class RequiredCheck(ContractModel):
@@ -345,6 +397,7 @@ class OperationPreview(ContractModel):
     batch_id: UUID
     status: Literal['PREVIEW'] = 'PREVIEW'
     persisted: Literal[False] = False
+    objective_explanations: dict[StableID,str] = Field(default_factory=dict,exclude_if=lambda v:not v)
     base_sequence: int
     before_content_sha256: SHA256
     after_content_sha256: SHA256

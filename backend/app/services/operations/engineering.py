@@ -47,9 +47,16 @@ def load_choices(session, assets, base, request, archetype_version_id=None):
         questions = tuple(RequirementEngine(templates={base.document.archetype: template}).get_questions(base.document.archetype))
     choices, products = {}, set()
     for op in request.operations:
-        if op.type not in ('ChangeComponentRating', 'ResizeEnclosure', 'AddComponent'):
+        if op.type == 'RotateComponent':
+            component=next((c for c in base.snapshots.cem.components if c.id==op.target.cem_component_id),None)
+            version=component.component_version_id if component else None
+            if version is None:continue
+        elif op.type == 'OptimizePlacement':
+            version=op.parameters.enclosure_component_version_id
+        elif op.type in ('ChangeComponentRating', 'ResizeEnclosure', 'AddComponent'):
+            version = op.parameters.component_version_id
+        else:
             continue
-        version = op.parameters.component_version_id
         c, v = m.components, m.component_versions
         row = session.execute(select(c.c.id.label('component_id'), c.c.code, c.c.name,
             c.c.category_code, c.c.component_kind, v).join(v, c.c.id == v.c.component_id)
@@ -63,6 +70,15 @@ def load_choices(session, assets, base, request, archetype_version_id=None):
                 m.product_versions.c.status == 'PUBLISHED'))
             if product is not None:
                 products.add((version, str(product)))
+    if any(op.type=='OptimizePlacement' for op in request.operations):
+        for component in base.snapshots.cem.components:
+            version=component.component_version_id
+            if version is None or version in choices:continue
+            row=session.execute(select(m.components.c.id.label('component_id'),m.components.c.code,m.components.c.name,
+                m.components.c.category_code,m.components.c.component_kind,m.component_versions)
+                .join(m.component_versions,m.components.c.id==m.component_versions.c.component_id)
+                .where(m.component_versions.c.id==identifier(version),m.component_versions.c.status=='PUBLISHED')).mappings().first()
+            if row is not None:choices[version]=catalog._component(row)
     return EngineeringChoices(questions=questions, components=choices, products=frozenset(products))
 
 

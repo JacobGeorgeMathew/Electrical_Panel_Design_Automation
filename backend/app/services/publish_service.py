@@ -56,13 +56,16 @@ def placement_inputs(service, key, submitted):
             setattr(component, field, row[field])
         component.heat_loss_watts = row['heat_loss']
         component.cad_model_version_id = row['cad_model_version_id']
-        if edit.rotation_deg != component.rotation_deg or edit.rotation_deg % 360:
-            reject('PLACEMENT_ROTATION_UNSUPPORTED', 'Rotated placement requires supported routing geometry.')
+        if edit.rotation_deg != component.rotation_deg:
+            reject('PLACEMENT_ROTATION_UNSUPPORTED', 'Use the validated rotation operation before placement validation.')
         # Terminal anchors are catalog-local; routing applies the transform.
         component.position = edit.position.model_copy(deep=True)
         # Rail/zone affiliation also comes from the saved model; callers cannot
         # lower clearance requirements by assigning devices to a fabricated rail.
     result.total_heat_loss_watts = sum(c.heat_loss_watts for c in result.components)
+    from app.geometry.permissions import validate_rotations
+    try:validate_rotations(result,cem)
+    except ValueError as exc:reject('PLACEMENT_ROTATION_UNSUPPORTED',str(exc))
     result.validation_results = []
     return result, cem
 

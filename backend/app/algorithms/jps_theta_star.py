@@ -255,36 +255,22 @@ class JPSThetaStarRouter:
         component's lower-left-front corner, in millimetres.
         """
 
-        terminal = next((t for t in comp.terminals if t.get("id") == terminal_name), None)
-        if terminal is None:
-            raise ValueError(f"Terminal '{terminal_name}' is missing on component {comp.cem_component_id}")
-        if not all(k in terminal and math.isfinite(float(terminal[k])) for k in ('x','y','z')):
-            raise ValueError('Terminal coordinates are missing or invalid.')
-        angle=math.radians(comp.rotation_deg);co,si=math.cos(angle),math.sin(angle)
-        tx=float(terminal['x'])-comp.width/2;ty=float(terminal['y'])-comp.height/2
-        x=comp.position.x+comp.width/2+tx*co-ty*si
-        y=comp.position.y+comp.height/2+tx*si+ty*co
-        z=comp.position.z+float(terminal['z'])
-
-        # Keep the catalog terminal exactly. Grid snapping is only for search;
-        # the returned route must begin and end at this physical terminal.
-        return (
-            x,
-            y,
-            z,
-        )
+        from app.geometry.transforms import terminal_anchor
+        return terminal_anchor(comp, terminal_name)
 
     def _terminal_exit_options(self, comp: PhysicalComponent, terminal: Point3D,
                                components: Sequence[PhysicalComponent], enclosure_w: float,
                                enclosure_h: float) -> List[Tuple[Point3D, Point3D]]:
         """Return short lead-outs from a real terminal to free cells outside its device."""
         clearance = max(float(self.cfg.wire_clearance), self.grid_size)
-        local_x, local_y = terminal[0] - comp.position.x, terminal[1] - comp.position.y
+        from app.geometry.transforms import component_bounds, component_footprint
+        lower, upper = component_bounds(comp)
+        local_x, local_y = terminal[0] - lower[0], terminal[1] - lower[1]
         candidates = [
-            (local_x, (comp.position.x - clearance - self.grid_size * 2, terminal[1], terminal[2]), "left"),
-            (comp.width - local_x, (comp.position.x + comp.width + clearance + self.grid_size * 2, terminal[1], terminal[2]), "right"),
-            (local_y, (terminal[0], comp.position.y - clearance - self.grid_size * 2, terminal[2]), "bottom"),
-            (comp.height - local_y, (terminal[0], comp.position.y + comp.height + clearance + self.grid_size * 2, terminal[2]), "top"),
+            (local_x, (lower[0] - clearance - self.grid_size * 2, terminal[1], terminal[2]), "left"),
+            (upper[0]-terminal[0], (upper[0] + clearance + self.grid_size * 2, terminal[1], terminal[2]), "right"),
+            (local_y, (terminal[0], lower[1] - clearance - self.grid_size * 2, terminal[2]), "bottom"),
+            (upper[1]-terminal[1], (terminal[0], upper[1] + clearance + self.grid_size * 2, terminal[2]), "top"),
         ]
         candidates.sort(key=lambda item: item[0])
         result: List[Tuple[Point3D, Point3D]] = []
@@ -305,9 +291,8 @@ class JPSThetaStarRouter:
             for other in components:
                 if other.cem_component_id == comp.cem_component_id:
                     continue
-                obstacle = box(other.position.x - clearance, other.position.y - clearance,
-                               other.position.x + other.width + clearance,
-                               other.position.y + other.height + clearance)
+                lo, hi = component_bounds(other)
+                obstacle = box(lo[0]-clearance,lo[1]-clearance,hi[0]+clearance,hi[1]+clearance)
                 if lead.intersects(obstacle):
                     collides = True
                     break
@@ -342,8 +327,8 @@ class JPSThetaStarRouter:
                     continue
                 if index == last_segment and comp is dst:
                     continue
-                footprint = box(comp.position.x, comp.position.y,
-                                comp.position.x + comp.width, comp.position.y + comp.height)
+                from app.geometry.transforms import component_footprint
+                footprint = component_footprint(comp)
                 if segment.intersects(footprint):
                     return False
         return True
@@ -368,10 +353,12 @@ class JPSThetaStarRouter:
         max_gx = math.floor(enclosure_w / self.grid_size)
         max_gy = math.floor(enclosure_h / self.grid_size)
         for comp in components:
-            x0 = max(0.0, comp.position.x - clearance)
-            y0 = max(0.0, comp.position.y - clearance)
-            x1 = min(enclosure_w, comp.position.x + comp.width + clearance)
-            y1 = min(enclosure_h, comp.position.y + comp.height + clearance)
+            from app.geometry.transforms import component_bounds
+            lower, upper = component_bounds(comp)
+            x0 = max(0.0, lower[0] - clearance)
+            y0 = max(0.0, lower[1] - clearance)
+            x1 = min(enclosure_w, upper[0] + clearance)
+            y1 = min(enclosure_h, upper[1] + clearance)
             gx0 = max(0, math.floor(x0 / self.grid_size))
             gy0 = max(0, math.floor(y0 / self.grid_size))
             gx1 = min(max_gx, math.ceil(x1 / self.grid_size))

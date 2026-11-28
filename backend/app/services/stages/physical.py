@@ -28,6 +28,7 @@ from app.services.stages.contracts import FrozenContract
 from app.services.stages.electrical import ElectricalContext, Snapshot, _stage_ids
 from app.services.validation_engine import ValidationEngine
 from app.services.wire_geometry import build_wire_geometry
+from app.geometry.permissions import validate_rotations
 
 
 def _layout_payload(config) -> dict[str, Any]:
@@ -336,7 +337,8 @@ def routes_stage(inputs: RoutesInput) -> PhysicalOutput:
     try:
         pdm.routes = DuctRouter(config).route_layout(
             LayoutResult(True, 'FEASIBLE', components=pdm.components, rails=pdm.rails), nets,
-            pdm.enclosure_width, pdm.enclosure_height, pdm.enclosure_depth, ducts=pdm.ducts)
+            pdm.enclosure_width, pdm.enclosure_height, pdm.enclosure_depth, ducts=pdm.ducts,
+            cem=cem,reviewed=pdm.construction.get('routing_policy')=='reviewed-v1')
     except RoutePlanningError as exc:
         raise DesignError('ROUTING_INFEASIBLE', 'An electrical connection could not be routed.',
             {'connection_id': exc.connection_id, 'net_id': inputs.context.identities.resolve('net', exc.net_id),
@@ -353,8 +355,10 @@ def routes_stage(inputs: RoutesInput) -> PhysicalOutput:
 
 def _validate(pdm, cem, require_routes=True):
     _ownership(cem, pdm)
-    if any(abs(c.rotation_deg) % 360 > 1e-6 for c in pdm.components):
-        raise DesignError('ROUTING_INFEASIBLE', 'Rotated-device obstacle routing is not supported; restore zero rotation.')
+    try:
+        validate_rotations(pdm,cem)
+    except ValueError as exc:
+        raise DesignError('ROUTING_INFEASIBLE', str(exc)) from exc
     if abs(pdm.total_heat_loss_watts - sum(c.heat_loss for c in cem.components)) > 1e-6:
         raise DesignError('STAGE_COMPONENT_MISMATCH', 'Physical heat total differs from supplied components.')
     if require_routes and cem.connections and not pdm.ducts:
@@ -392,6 +396,8 @@ def local_geometry_stage(inputs: GeometryInput) -> PhysicalOutput:
         try:
             route.geometry = build_wire_geometry(route, pdm)
             route.validation_checks = route.geometry.checks
+            if route.routing_algorithm=='duct-Manhattan-A*/data-v1' and any(c['status']=='UNRESOLVED' for c in route.validation_checks):
+                route.status='UNRESOLVED'
         except ValueError as exc:
             raise DesignError('ROUTING_INFEASIBLE', 'Wire geometry validation failed.',
                               {'route_id': route.id, 'reason': str(exc)}) from exc

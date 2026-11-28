@@ -16,14 +16,26 @@ from app.models.pdm import WireRoute, Waypoint3D
 
 class DuctRouter(JPSThetaStarRouter):
     MAX_CONDUCTORS = 56
-    def route_layout(self, layout, nets, enclosure_w, enclosure_h, enclosure_d=0, ducts=None):
+    def route_layout(self, layout, nets, enclosure_w, enclosure_h, enclosure_d=0, ducts=None, *, cem=None, reviewed=False):
+        from dataclasses import replace
+        from app.algorithms.routing_constraints import reviewed_plan
+        strict=reviewed or any(c.conductor_catalog is not None for n in nets for c in n.connections) or any(d.capacity_contract is not None for d in ducts or [])
+        if strict:
+            plan=reviewed_plan(layout,nets,ducts or [],cem)
+            worker=DuctRouter(replace(self.cfg,wire_clearance=max(self.cfg.wire_clearance,plan['maximum_diameter']/2)))
+            return worker._route_layout(layout,nets,enclosure_w,enclosure_h,enclosure_d,ducts,plan)
+        return self._route_layout(layout,nets,enclosure_w,enclosure_h,enclosure_d,ducts)
+
+    def _route_layout(self, layout, nets, enclosure_w, enclosure_h, enclosure_d=0, ducts=None, plan=None):
         if not ducts:
             raise ValueError('Physical wiring ducts are required for duct routing.')
         max_x, max_y = int(enclosure_w/self.grid_size), int(enclosure_h/self.grid_size)
         obstacles = self._build_obstacle_grid(layout.components, enclosure_w, enclosure_h)
         # Union outer footprints first: a T junction has no internal end wall.
         trough = unary_union([box(d.x,d.y,d.x+d.width,d.y+d.height) for d in ducts])
-        network = trough.buffer(-17)
+        network = trough.buffer(-plan['margin'] if plan else -17)
+        if plan and (network.is_empty or network.geom_type!='Polygon'):
+            raise ValueError('Physical wiring duct network is disconnected or blocked.')
         from shapely.geometry import Point
         allowed = {(x,y) for x in range(max_x+1) for y in range(max_y+1)
                    if (x,y) not in obstacles and network.covers(Point(x*self.grid_size,y*self.grid_size))}
@@ -32,7 +44,8 @@ class DuctRouter(JPSThetaStarRouter):
         lead_cache={}
         trunk_cache={}
         routes=[]
-        duct_z=ducts[0].z+ducts[0].wall_mm+min(11, (ducts[0].depth-2*ducts[0].wall_mm)/2)
+        duct_z=(next(iter(plan['slots'].values()))[1] if plan and plan['slots'] else
+            ducts[0].z+ducts[0].wall_mm+min(11, (ducts[0].depth-2*ducts[0].wall_mm)/2))
 
         def lead(component_id, terminal_id):
             key=(component_id,terminal_id)
@@ -67,9 +80,9 @@ class DuctRouter(JPSThetaStarRouter):
                 src, start, sc=a; dst, goal, tc=b
                 # Distribute the bundle through trough depth so coincident trunks
                 # occupy bounded lateral/depth slots. Fill is checked separately.
-                level=duct_z+(len(routes)%8)*6
-                lateral=((len(routes)//8)%7-3)*3.2
-                if len(routes)>=self.MAX_CONDUCTORS:
+                level=plan['slots'][conn.id][1] if plan else duct_z+(len(routes)%8)*6
+                lateral=plan['slots'][conn.id][0] if plan else ((len(routes)//8)%7-3)*3.2
+                if not plan and len(routes)>=self.MAX_CONDUCTORS:
                     raise RoutePlanningError(conn.id,net.id,'Configured discrete bundle lanes exhausted; enlarge routing space.')
                 src=self._remove_duplicate_points(src[:-1]+[(src[-1][0],src[-1][1],level),(src[-1][0]+lateral,src[-1][1],level),(src[-1][0]+lateral,src[-1][1]+lateral,level)])
                 dst=self._remove_duplicate_points(dst[:-1]+[(dst[-1][0],dst[-1][1],level),(dst[-1][0]+lateral,dst[-1][1],level),(dst[-1][0]+lateral,dst[-1][1]+lateral,level)])
@@ -97,8 +110,8 @@ class DuctRouter(JPSThetaStarRouter):
                 # Insulation outside diameter is an explicit generic estimate, not ampacity sizing.
                 diameter=6.0 if net.id.startswith('NET-MAIN') else 3.0
                 if conn.wire_class in {'PE','NEUTRAL'}: diameter=4.0
-                dimension_source='catalog' if conn.insulation_diameter_mm else 'generic-preview-estimate'
-                diameter=conn.insulation_diameter_mm or diameter
+                dimension_source='catalog' if plan else 'declared-unverified' if conn.insulation_diameter_mm else 'generic-preview-estimate'
+                diameter=plan['dimensions'][conn.id][0] if plan else conn.insulation_diameter_mm or diameter
                 phase=re.search(r'L([123])',conn.from_terminal+' '+conn.to_terminal+' '+net.id)
                 color=('#A6653E','#303844','#88939C')[int(phase.group(1))-1] if phase and conn.wire_class=='POWER' else self._wire_color(conn.wire_class)
                 route=WireRoute(id='ROUTE-'+conn.id,net_id=net.id,net_name=net.name,
@@ -109,11 +122,26 @@ class DuctRouter(JPSThetaStarRouter):
                     conductor_id=conn.id,dimension_source=dimension_source,minimum_bend_radius_mm=conn.minimum_bend_radius_mm,
                     routing_algorithm='duct-Manhattan-A*',status='PASS',
                     routing_config={'grid_mm':self.grid_size,'bend_penalty':2,'lane_lateral_mm':lateral,'lane_z_mm':level})
+                if plan or any(c.mounting_constraint is not None or c.rotation_deg!=0 for c in layout.components):
+                    # Quantize search points, never a reviewed/local terminal
+                    # anchor: its exact transform is shared with PDM and CAD.
+                    route.waypoints[0]=Waypoint3D(x=points[0][0],y=points[0][1],z=points[0][2])
+                    route.waypoints[-1]=Waypoint3D(x=points[-1][0],y=points[-1][1],z=points[-1][2])
+                if plan:
+                    route.routing_algorithm='duct-Manhattan-A*/data-v1'
+                    route.routing_config['conductor_component_version_id']=conn.conductor_catalog.component_version_id
+                    route.routing_config['capacity_method']='reviewed-whole-network-shelves-v1'
                 if any(d.allowed_wire_classes and conn.wire_class not in d.allowed_wire_classes for d in ducts if d.id in used):
                     raise RoutePlanningError(conn.id,net.id,'The route uses a duct that forbids its electrical routing class.')
                 routes.append(route)
         for d in ducts:
             d.route_ids=[r.id for r in routes if d.id in r.duct_ids]
+            if plan:
+                from app.algorithms.routing_constraints import check_duct_capacity
+                used,fill,area=check_duct_capacity(d,routes)
+                d.wire_area_mm2=round(used,6);d.capacity_pct=round(fill,6);d.usable_area_mm2=area
+                d.max_fill_pct=d.capacity_contract.section.value.maximum_fill_pct
+                continue
             d.wire_area_mm2=round(sum(math.pi*(r.wire_diameter_mm/2)**2 for r in routes if d.id in r.duct_ids),2)
             d.capacity_pct=round(100*d.wire_area_mm2/max(1,d.usable_area_mm2),2)
             if d.capacity_pct>d.max_fill_pct:

@@ -11,6 +11,8 @@ export interface RequirementItem {
 export interface ComponentRef {
   id: string;
   catalog_id: string;
+  component_version_id?: string | null;
+  engineering_contract?: import('./catalogEngineering').EngineeringCatalogContract | null;
   name: string;
   category: string;
   current_rating: number;
@@ -41,6 +43,10 @@ export interface ConnectionRef {
   to_terminal: string;
   net_id: string;
   wire_class: string;
+  conductor_material?:string|null;cross_section_mm2?:number|null;insulation_diameter_mm?:number|null;
+  insulation_type?:string|null;minimum_bend_radius_mm?:number|null;
+  conductor_class?:string|null;termination?:string|null;design_current_a?:number|null;
+  conductor_catalog?:{component_version_id:string;engineering:import('./catalogEngineering').EngineeringCatalogContract};
 }
 
 export interface NetRef {

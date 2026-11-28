@@ -64,7 +64,10 @@ def test_add_allocates_deterministic_catalog_owned_identities():
     assert candidate.snapshots.cem.components[-1].component_version_id == 'published-1'
     assert candidate.snapshots.pdm.components[-1].id == physical
     assert candidate.snapshots.pdm.components[-1].cem_component_id == electrical
-    assert candidate.snapshots.pdm.components[-1].terminals[0]['x'] == 229
+    assert candidate.snapshots.pdm.components[-1].terminals[0]['x'] == 9
+    from app.geometry.transforms import terminal_anchor
+    added=candidate.snapshots.pdm.components[-1]
+    assert terminal_anchor(added,added.terminals[0]['id'])[0]==229
     assert candidate.document.pins.catalog_versions['component:' + electrical] == 'published-1'
     assert candidate.snapshots.cem.connections == base.snapshots.cem.connections
     assert base == before

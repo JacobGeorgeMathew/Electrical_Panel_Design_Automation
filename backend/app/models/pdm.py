@@ -1,5 +1,7 @@
 from typing import Any, Dict, List, Optional
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, model_validator
+from app.models.catalog_evidence import CatalogValue, CatalogEvidence
+from app.models.identity import ContractModel, StableID, require_reference, unique_ids
 
 
 class Position3D(BaseModel):
@@ -35,6 +37,26 @@ class EnclosureSpec(BaseModel):
     zones: List[PhysicalZone] = Field(default_factory=list)
 
 
+class MountingConstraint(BaseModel):
+    """Explicit mounting datum; absent on historical/nominal geometry.
+
+    DIN support is the rail's longitudinal axis at y + offset_y and
+    z + profile_depth + offset_z. PLATE support is its surface at plate_z
+    + offset_z. Offsets are supplied data, never inferred from case size.
+    """
+    model_config = ConfigDict(extra='forbid', allow_inf_nan=False)
+    interface: str = Field(pattern='^(DIN|PLATE)$')
+    local_anchor: Position3D
+    support_offset_y_mm: float = 0
+    support_offset_z_mm: float = 0
+
+
+class AccessEnvelope(BaseModel):
+    model_config = ConfigDict(extra='forbid', allow_inf_nan=False)
+    local_min: Position3D
+    local_max: Position3D
+
+
 class PhysicalComponent(BaseModel):
     id: str  # PDM component ID (e.g., PDM-QF001)
     cem_component_id: str  # References CEM component (e.g., QF001)
@@ -54,6 +76,10 @@ class PhysicalComponent(BaseModel):
     color_hex: str = "#3B82F6"
     terminals: List[Dict[str, Any]] = Field(default_factory=list)
     geometry: List[Dict[str, Any]] = Field(default_factory=list)
+    # Omit absent additions so immutable historic snapshot hashes stay intact.
+    mounting_constraint: Optional[MountingConstraint] = Field(default=None, exclude_if=lambda v: v is None)
+    access_envelopes: Optional[List[AccessEnvelope]] = Field(default=None, exclude_if=lambda v: v is None)
+    placement_locked: Optional[bool] = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class DINRail(BaseModel):
@@ -66,6 +92,36 @@ class DINRail(BaseModel):
     profile_height: float = 35.0
     profile_depth: float = 7.5
     orientation: str = "HORIZONTAL"  # "HORIZONTAL", "VERTICAL"
+
+
+class DuctSection(ContractModel):
+    internal_width_mm: float = Field(strict=True,gt=0)
+    internal_depth_mm: float = Field(strict=True,gt=0)
+    maximum_fill_pct: float = Field(strict=True,gt=0,le=100)
+    minimum_wire_separation_mm: float = Field(strict=True,ge=0)
+    permitted_class_groups: List[List[StableID]] = Field(min_length=1)
+    wall_mm: Optional[float] = Field(default=None,strict=True,ge=0,exclude_if=lambda v:v is None)
+
+    @model_validator(mode='after')
+    def nonempty_groups(self):
+        if any(not group for group in self.permitted_class_groups):raise ValueError('Segregation groups cannot be empty.')
+        return self
+
+
+class DuctCapacityContract(ContractModel):
+    component_version_id: StableID
+    section: CatalogValue[DuctSection]
+    evidence: List[CatalogEvidence]
+
+    @model_validator(mode='after')
+    def reviewed_sources(self):
+        sources={s.id:s for s in self.evidence}
+        unique_ids((s.id for s in self.evidence),'duct.evidence')
+        for identity in self.section.evidence_ids:
+            require_reference(identity,sources,'duct.evidence')
+            if self.section.state=='REVIEWED' and sources[identity].review is None:
+                raise ValueError('Reviewed duct section requires reviewed source evidence.')
+        return self
 
 
 class CableDuct(BaseModel):
@@ -87,6 +143,7 @@ class CableDuct(BaseModel):
     wire_area_mm2: float = 0.0
     route_ids: List[str] = Field(default_factory=list)
     allowed_wire_classes: List[str] = Field(default_factory=list)
+    capacity_contract: Optional[DuctCapacityContract] = Field(default=None,exclude_if=lambda v:v is None)
 
 
 class PanelAccessory(BaseModel):
