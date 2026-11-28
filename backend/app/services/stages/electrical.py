@@ -142,7 +142,7 @@ class RequirementsOutput(FrozenContract):
 
 class CalculationsInput(FrozenContract):
     context: ElectricalContext
-    algorithm_version: Literal['db-calculations-2'] = 'db-calculations-2'
+    algorithm_version: Literal['db-calculations-3'] = 'db-calculations-3'
     requirements: RequirementsOutput
 
 

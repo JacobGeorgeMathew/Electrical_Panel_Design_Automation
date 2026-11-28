@@ -58,7 +58,7 @@ export interface CalculationResult {
   value: number;
   unit: string;
   formula_used: string;
-  status: 'VALID' | 'WARNING' | 'CRITICAL';
+  status: 'VALID' | 'WARNING' | 'CRITICAL' | 'CALCULATED' | 'UNRESOLVED';
   notes?: string;
 }
 

@@ -3,8 +3,14 @@ from fastapi import APIRouter,Depends
 from app.api.dependencies import get_session,get_service
 from app.persistence.repositories import ProjectRepository,CatalogRepository
 from app.services.requirement_engine import RequirementEngine
+from app.services.db_engineering_preview import DBEngineeringPreview, DBEngineeringPreviewRequest, preview_for_project
 
 router=APIRouter(prefix='/api/projects/{project_id}/requirements',tags=['requirements'])
+
+
+@router.post('/engineering-preview', response_model=DBEngineeringPreview)
+def engineering_preview(project_id: str, data: DBEngineeringPreviewRequest, service=Depends(get_service)):
+    return preview_for_project(service, project_id, data)
 
 def template_for(project_id,session,service):
     p=ProjectRepository(session).get(project_id)

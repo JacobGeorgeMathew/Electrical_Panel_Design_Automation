@@ -7,6 +7,11 @@ from app.models.electrical_graph import ElectricalEdge, ElectricalGraphModel, El
 class GraphEngine:
     """Builds and analyzes typed electrical graphs using NetworkX."""
 
+    @staticmethod
+    def build_db_topology(project_id, panel_id, components, intent):
+        from app.engineering.functional import build_db_cem
+        return build_db_cem(project_id, panel_id, components, intent)
+
     def build_electrical_graph(self, project_id: str, components: List[ComponentRef]) -> ElectricalGraphModel:
         G = nx.DiGraph()
         nodes = []

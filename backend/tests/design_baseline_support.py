@@ -54,7 +54,7 @@ def pins():
     paths = [BACKEND / 'requirements.txt', FIXTURES / 'cases.json']
     paths += sorted((BACKEND / 'app/data').glob('*.json'))
     # Hash the actual contracts and implementation, not just a manually bumped label.
-    for folder in ('models', 'services', 'algorithms', 'repositories'):
+    for folder in ('models', 'services', 'algorithms', 'repositories', 'engineering'):
         paths += sorted((BACKEND / 'app' / folder).glob('*.py'))
     paths += [BACKEND / 'app/persistence/assets.py', BACKEND / 'app/persistence/repositories.py']
     return {

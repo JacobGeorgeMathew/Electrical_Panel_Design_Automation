@@ -4,10 +4,19 @@ from app.models.cem import CalculationResult
 from app.models.loads import LoadSchedule
 from app.services.design_errors import DesignError
 from pydantic import ValidationError
+from app.engineering.methods import assess_db_methods
 
 
 class CalculationEngine:
     """Deterministic Engineering Calculation Service for Distribution Boards."""
+
+    def screen_method(self, request):
+        from app.engineering.methods import screen_method
+        return screen_method(request)
+
+    def screen_load_schedule(self, schedule, *, phases, scenario_id, reserve=None):
+        from app.engineering.methods import screen_demand
+        return screen_demand(schedule, phases=phases, scenario_id=scenario_id, reserve=reserve)
 
     def calculate_db_parameters(self, requirements_dict: Dict[str, Any]) -> List[CalculationResult]:
         if 'load_schedule' in requirements_dict:
@@ -16,10 +25,14 @@ class CalculationEngine:
             except ValidationError as exc:
                 raise DesignError('INVALID_LOAD_SCHEDULE', 'Correct the load schedule contract before calculating.') from exc
             errors = schedule.calculation_errors(requirements_dict.get('num_feeders'), requirements_dict.get('phases'))
+            assessment = assess_db_methods(schedule, num_feeders=requirements_dict.get('num_feeders'),
+                                           phases=requirements_dict.get('phases'))
             if errors:
-                raise DesignError('MISSING_LOAD_DATA', 'Complete mandatory load and environmental data before calculating.', errors=errors)
+                raise DesignError('MISSING_LOAD_DATA', 'Complete mandatory load and environmental data before calculating.',
+                                  details=assessment.error_details(), errors=errors)
             raise DesignError('LOAD_METHOD_UNAVAILABLE',
-                'Load-aware engineering methods and selection are not implemented. The load schedule remains a draft; review the method specification.')
+                'Load-aware publication requires qualified review and complete engineering evidence. Use the engineering preview for prototype numeric screens.',
+                details=assessment.error_details())
         voltage = float(requirements_dict.get("supply_voltage", 415))
         phases = int(requirements_dict.get("phases", 3))
         incomer_rating = float(requirements_dict.get("incomer_rating", 250))
@@ -127,4 +140,9 @@ class CalculationEngine:
             status="VALID"
         ))
 
+        for result in results:
+            result.status = 'CALCULATED' if result.type == 'total_capacity' else 'UNRESOLVED'
+            result.notes = ((result.notes + ' ') if result.notes else '') + (
+                'Legacy prototype estimate with questionnaire defaults; not an engineering sizing or protection pass.'
+            )
         return results
