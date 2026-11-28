@@ -1,0 +1,198 @@
+{
+  "schema_version": "1.0.0",
+  "conductor": {
+    "material": {
+      "state": "UNVERIFIED",
+      "value": "COPPER",
+      "evidence_ids": [
+        "synthetic-source"
+      ]
+    },
+    "construction": {
+      "state": "UNVERIFIED",
+      "value": "FLEXIBLE_CLASS_5",
+      "evidence_ids": [
+        "synthetic-source"
+      ]
+    },
+    "insulation": {
+      "state": "UNVERIFIED",
+      "value": "SYNTHETIC_INSULATION",
+      "evidence_ids": [
+        "synthetic-source"
+      ]
+    },
+    "cross_section": {
+      "state": "UNVERIFIED",
+      "value": {
+        "value": 2.5,
+        "unit": "mm2"
+      },
+      "evidence_ids": [
+        "synthetic-source"
+      ]
+    },
+    "outside_diameter": {
+      "state": "UNVERIFIED",
+      "value": {
+        "value": 4,
+        "unit": "mm"
+      },
+      "evidence_ids": [
+        "synthetic-source"
+      ]
+    },
+    "minimum_bend_radius": {
+      "state": "UNVERIFIED",
+      "value": {
+        "value": 24,
+        "unit": "mm"
+      },
+      "evidence_ids": [
+        "synthetic-source"
+      ]
+    },
+    "bend_conditions": {
+      "state": "UNVERIFIED",
+      "value": "Synthetic fixed installation at 30 degC; no engineering approval.",
+      "evidence_ids": [
+        "synthetic-source"
+      ]
+    },
+    "ampacity": {
+      "state": "UNVERIFIED",
+      "value": [
+        {
+          "current": {
+            "value": 20,
+            "unit": "A"
+          },
+          "ambient_temperature": {
+            "value": 30,
+            "unit": "degC"
+          },
+          "conductor_temperature_limit": {
+            "value": 70,
+            "unit": "degC"
+          },
+          "installation_method": "SYNTHETIC_TEST_CONFIGURATION",
+          "loaded_conductors": 2,
+          "conditions": "Synthetic fixture only; not a source of engineering limits."
+        }
+      ],
+      "evidence_ids": [
+        "synthetic-source"
+      ]
+    }
+  },
+  "terminals": [
+    {
+      "id": "T-IN",
+      "position": {
+        "state": "UNVERIFIED",
+        "value": {
+          "x": -5,
+          "y": 0,
+          "z": 10,
+          "unit": "mm",
+          "datum": "COMPONENT_LOCAL_ORIGIN"
+        },
+        "evidence_ids": [
+          "synthetic-source"
+        ]
+      },
+      "capacities": {
+        "state": "UNVERIFIED",
+        "value": [
+          {
+            "conductor_material": "COPPER",
+            "conductor_class": "FLEXIBLE_CLASS_5",
+            "termination": "SINGLE_FERRULE",
+            "conductor_count": 1,
+            "minimum_cross_section": {
+              "value": 1.5,
+              "unit": "mm2"
+            },
+            "maximum_cross_section": {
+              "value": 4,
+              "unit": "mm2"
+            },
+            "current": {
+              "value": 20,
+              "unit": "A"
+            },
+            "conditions": "Synthetic single conductor configuration only."
+          }
+        ],
+        "evidence_ids": [
+          "synthetic-source"
+        ]
+      }
+    }
+  ],
+  "mounting": {
+    "permitted_mountings": {
+      "state": "UNVERIFIED",
+      "value": [
+        {
+          "code": "DIN_RAIL",
+          "interface": "SYNTHETIC_RAIL_PROFILE",
+          "conditions": "Synthetic restraint configuration only."
+        }
+      ],
+      "evidence_ids": [
+        "synthetic-source"
+      ]
+    },
+    "permitted_orientations": {
+      "state": "UNVERIFIED",
+      "value": [
+        {
+          "x": 0,
+          "y": 0,
+          "z": 90,
+          "unit": "deg",
+          "rotation_order": "XYZ"
+        }
+      ],
+      "evidence_ids": [
+        "synthetic-source"
+      ]
+    }
+  },
+  "heat_loss": {
+    "state": "UNVERIFIED",
+    "value": [
+      {
+        "loss": {
+          "value": 0,
+          "unit": "W"
+        },
+        "basis": "DEVICE",
+        "reference_current": {
+          "value": 20,
+          "unit": "A"
+        },
+        "ambient_temperature": {
+          "value": 30,
+          "unit": "degC"
+        },
+        "conditions": "Synthetic zero loss boundary fixture, not an engineering claim."
+      }
+    ],
+    "evidence_ids": [
+      "synthetic-source"
+    ]
+  },
+  "evidence": [
+    {
+      "id": "synthetic-source",
+      "kind": "TEST",
+      "reference": "synthetic://catalog-engineering-v1 (unreviewed contract fixture only)",
+      "locator": null,
+      "source_sha256": null,
+      "usage_permission_reference": null,
+      "review": null
+    }
+  ]
+}

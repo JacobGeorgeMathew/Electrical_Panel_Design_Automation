@@ -1,7 +1,7 @@
 {
   "engine_version": "db-pipeline-4",
   "glb_generator": "panelstudio-primitives/3",
-  "python": "3.14.8",
+  "python": "3.14.10",
   "packages": {
     "ortools": "9.15.6755",
     "shapely": "2.2.0",
@@ -103,7 +103,8 @@
     "app/data/panel_templates.json": "2bbf9bcc389c33adec65ad72dd19eeb044ef0be14ab2d2b01b3ce9f5f8dec284",
     "app/data/rules.json": "c23ece972453c2608a95ef0a2a6a079fde5f59eff527adc2bed3208ebfe8f358",
     "app/data/sample_projects.json": "548011dac315d22aa79b404ec3f5b8b7d2ab56260bf24b1bd69bd72501ec9e32",
-    "app/models/api.py": "005aecacf08be6a663cea73d769e969751344e3bcbc3a0d2ad978309803873bf",
+    "app/models/api.py": "5dae623adbf9bb259ee9c57e738f1095f47c4e7fc8d262feea63855aea769760",
+    "app/models/catalog_engineering.py": "12762c288558bfa64c4f6cf550499e6efa8621bbb3c51a82f5e5344744a1bb71",
     "app/models/cem.py": "db105ffcafe8cf6ea6a77f4226e1135a16f6235c1c0844c467508d4a9ac8742c",
     "app/models/document.py": "3d3640a76953a35024041a5b5ee6b06d4df254302c054fb2b446a91574d498a4",
     "app/models/document_api.py": "86b5f05add9b5e1f9574d932b79624b29d1d702f3b3d718b266530450746af74",
@@ -157,6 +158,6 @@
     "app/repositories/project_repository.py": "166dbe3d63d14a90c0d5d36c6acabb8e74aa5eb38a1a532f24b2df46ae4bce29",
     "app/repositories/rule_repository.py": "48b8d236aaf8edf1f1c14322e10a14529b7ad62904993436ce020b4060f758c0",
     "app/persistence/assets.py": "b2aeec1be58d64faf17fcc0662209148666c37debbfcf0d979581c34e1850c36",
-    "app/persistence/repositories.py": "6e403bd087ed74bbb7a45769304bbb5c2139fa0f376474ce16978d89959514b8"
+    "app/persistence/repositories.py": "1c15989e9ae0f3393b5c8d255f35db7289ddd569f8625a180b2e453659d5bd6d"
   }
 }

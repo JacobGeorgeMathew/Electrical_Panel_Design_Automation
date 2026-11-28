@@ -5,7 +5,10 @@ deny direct SQL mutation of published content. Migration/admin engines are separ
 """
 from sqlalchemy import Delete, Insert, Update, event, select
 from sqlalchemy.dialects.postgresql.dml import OnConflictDoUpdate
+from sqlalchemy.sql.elements import BindParameter
+from pydantic import ValidationError
 
+from app.models.catalog_engineering import EngineeringCatalogContract
 from app.persistence import models as m
 from app.persistence.repositories import PersistenceError
 
@@ -26,6 +29,54 @@ def immutable():
         'Published content cannot be changed or deleted. Publish a new revision or version.', 409)
 
 
+def validate_catalog_insert(statement, multiparams, params):
+    """Inspect the contract column, including named binds and batch inserts."""
+    def invalid():
+        return PersistenceError('INVALID_CATALOG_ENGINEERING',
+            'Catalog engineering evidence violates its versioned contract.')
+
+    def validate(value):
+        if value is not None:
+            try:
+                EngineeringCatalogContract.model_validate(value)
+            except (ValidationError, ValueError, TypeError):
+                raise invalid() from None
+
+    if statement.select is not None:
+        raise invalid()
+    for parameters in multiparams or [params]:
+        parameters = parameters or {}
+        if 'engineering_contract' in parameters:
+            validate(parameters['engineering_contract'])
+        if statement._multi_values:
+            rows = [row for group in statement._multi_values for row in group]
+        elif statement._values is not None:
+            rows = [statement._values]
+        else:
+            rows = [parameters]
+        compiled = None
+        for index, row in enumerate(rows):
+            if not hasattr(row, 'items'):
+                raise invalid()
+            for key, value in row.items():
+                if getattr(key, 'name', key) != 'engineering_contract':
+                    continue
+                if statement._values is not None or statement._multi_values:
+                    if compiled is None:
+                        compiled = statement.compile()
+                    if isinstance(value, BindParameter):
+                        # SQLAlchemy may clone the bound expression while typing
+                        # it for the JSONB column. Its key survives that clone.
+                        bind_key = next(name for bind, name in compiled.bind_names.items() if bind.key == value.key)
+                    elif statement._multi_values and (value is None or isinstance(value, dict)):
+                        bind_key = f'engineering_contract_m{index}'
+                    else:
+                        # SQL expressions cannot hide unvalidated JSON.
+                        raise invalid()
+                    value = compiled.construct_params(parameters)[bind_key]
+                validate(value)
+
+
 def guard_publications(conn, statement, multiparams, params, execution_options):
     if not isinstance(statement, (Update, Delete, Insert)):
         return
@@ -36,6 +87,8 @@ def guard_publications(conn, statement, multiparams, params, execution_options):
         if isinstance(getattr(statement, '_post_values_clause', None), OnConflictDoUpdate):
             # No supported path needs an upsert that overwrites an existing row.
             raise immutable()
+        if table.name == 'component_versions':
+            validate_catalog_insert(statement, multiparams, params)
         return
     if table.name in IMMUTABLE_TABLES or (
             isinstance(statement, Delete) and table.name not in {'project_requirements', 'requirement_sources'}):
