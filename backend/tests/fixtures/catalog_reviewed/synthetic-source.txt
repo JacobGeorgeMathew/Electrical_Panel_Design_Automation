@@ -1,0 +1,2 @@
+PanelFlow synthetic catalog import test source, version 1.
+No manufacturer values, qualified review or engineering applicability are supplied.

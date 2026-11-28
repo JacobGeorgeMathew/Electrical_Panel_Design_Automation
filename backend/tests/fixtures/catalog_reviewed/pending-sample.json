@@ -1,0 +1,34 @@
+{
+  "schema_version": "1.0.0",
+  "sample_id": "SYNTHETIC-PENDING-NOT-APPROVED",
+  "approval": null,
+  "source_files": {"synthetic-source": "synthetic-source.txt"},
+  "records": [
+    {
+      "code": "SYNTHETIC-INCOMPLETE",
+      "name": "Synthetic incomplete software fixture only",
+      "category": "TEST",
+      "component_kind": "ELECTRICAL",
+      "version_no": 1,
+      "geometry": {"state": "MISSING", "value": null, "evidence_ids": []},
+      "engineering_contract": {
+        "schema_version": "1.0.0",
+        "conductor": null,
+        "terminals": [{"id": "T-UNKNOWN"}],
+        "mounting": null,
+        "heat_loss": {"state": "MISSING", "value": null, "evidence_ids": []},
+        "evidence": [
+          {
+            "id": "synthetic-source",
+            "kind": "TEST",
+            "reference": "Synthetic import fixture only; no product evidence",
+            "locator": "synthetic-source.txt, entire document",
+            "source_sha256": "030f0f5c4771d068357f591623f6b7bc293517f2b99f60a39227197bbe065745",
+            "usage_permission_reference": "Agent-authored synthetic software test text only",
+            "review": null
+          }
+        ]
+      }
+    }
+  ]
+}
