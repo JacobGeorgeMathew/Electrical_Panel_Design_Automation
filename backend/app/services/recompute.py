@@ -52,9 +52,28 @@ def materialize(service, source):
             if row is None or any(getattr(component, field) is not None and getattr(component, field) != row.get(field)
                     for field in ('component_version_id', 'product_version_id')):
                 raise PersistenceError('STAGE_CATALOG_CONFLICT', 'A saved component version is unavailable.', 409)
+            if component.engineering_contract is not None and component.engineering_contract.model_dump(mode='json')!=row.get('engineering_contract'):
+                raise PersistenceError('STAGE_CATALOG_CONFLICT','Saved engineering evidence differs from its exact catalog version.',409)
             model = next(iter(models.get(component.catalog_id, [])), None)
             if component.cad_model_version_id and component.cad_model_version_id != (model['id'] if model else None):
                 raise PersistenceError('STAGE_CATALOG_CONFLICT', 'A saved CAD model version is unavailable.', 409)
+        versions={r.get('component_version_id'):r for r in [*rows,*hardware]}
+        for connection in base.snapshots.cem.connections:
+            reference=connection.conductor_catalog
+            if reference is not None:
+                row=versions.get(reference.component_version_id)
+                if row is None or row.get('engineering_contract')!=reference.engineering.model_dump(mode='json'):
+                    raise PersistenceError('STAGE_CATALOG_CONFLICT','Conductor evidence is unavailable at its exact catalog version.',409)
+        if base.snapshots.pdm:
+            for duct in base.snapshots.pdm.ducts:
+                if duct.capacity_contract is None:continue
+                row=versions.get(duct.component_version_id)
+                parameters=(row or {}).get('specification',{}).get('parameters',{})
+                if row is None or parameters.get('capacity_contract')!=duct.capacity_contract.model_dump(mode='json'):
+                    raise PersistenceError('STAGE_CATALOG_CONFLICT','Duct capacity evidence differs from its exact catalog version.',409)
+                if (duct.wall_mm!=parameters.get('wall_mm') or duct.depth!=row['depth']
+                        or min(duct.width,duct.height)!=min(row['width'],row['height'])):
+                    raise PersistenceError('STAGE_CATALOG_CONFLICT','Duct profile differs from its exact catalog version.',409)
     # These are immutable content identities for the complete ordered catalog
     # inputs, alongside each row's published database version IDs.
     doc.pins.catalog_versions.update(catalogs)

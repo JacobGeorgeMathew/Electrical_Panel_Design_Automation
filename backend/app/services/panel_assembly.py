@@ -55,7 +55,8 @@ class PanelAssemblyEngine:
         if right <= left + w or z + depth >= enclosure.depth - 20:
             raise DesignError('DUCT_SPACE_INFEASIBLE', 'The enclosure cannot contain its wiring ducts.')
         common = dict(z=z, depth=depth, catalog_id='WIRE_DUCT_40_60', component_version_id=row.get('component_version_id'),
-            wall_mm=wall, usable_area_mm2=(w-2*wall)*(depth-wall), max_fill_pct=params['max_fill_pct'])
+            wall_mm=wall, usable_area_mm2=(w-2*wall)*(depth-wall), max_fill_pct=params['max_fill_pct'],
+            capacity_contract=params.get('capacity_contract'))
         result = [CableDuct(id=f'DUCT-{side}', label=f'{side.title()} vertical wiring duct',
             x=x, y=bottom, width=w, height=top-bottom, orientation='VERTICAL', **common)
             for side, x in [('LEFT', left), ('RIGHT', right)]]

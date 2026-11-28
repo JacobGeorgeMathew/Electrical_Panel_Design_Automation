@@ -1,9 +1,30 @@
-import React from 'react';
+import React, {useEffect, useState} from 'react';
 import { useProjectStore } from '../../stores/projectStore';
-import { ShieldCheck, AlertOctagon, AlertTriangle, Info, Flame, Thermometer, CheckCircle2 } from 'lucide-react';
+import {fetchValidation} from '../../api/client';
+import type {ThermalScreen} from '../../types/thermal';
+import { ShieldCheck, AlertOctagon, AlertTriangle, Thermometer, CheckCircle2 } from 'lucide-react';
 
 export const ValidationPanel: React.FC = () => {
-  const { pdm, cem, selectObject, setActiveTab } = useProjectStore();
+  const { pdm, projectId, currentRevisionId, selectObject, setActiveTab } = useProjectStore();
+  const [thermal, setThermal] = useState<{scope: string; screen?: ThermalScreen; error?: string} | null>(null);
+  const scope = JSON.stringify([projectId, currentRevisionId]);
+  useEffect(() => {
+    if (!projectId || !currentRevisionId || !pdm) return;
+    const controller = new AbortController();
+    setThermal(null);
+    fetchValidation(projectId, controller.signal).then(report => {
+      if (controller.signal.aborted) return;
+      if (report.project_id !== projectId || report.revision_id !== currentRevisionId) {
+        setThermal({scope, error: 'Thermal details for the displayed revision are unavailable.'});
+      } else {
+        setThermal({scope, screen: report.thermal_screen,
+          error: report.thermal_screen ? undefined : 'Saved thermal details are unavailable.'});
+      }
+    }).catch(() => {
+      if (!controller.signal.aborted) setThermal({scope, error: 'Saved thermal details could not be loaded.'});
+    });
+    return () => controller.abort();
+  }, [projectId, currentRevisionId, pdm, scope]);
 
   if (!pdm) {
     return (
@@ -14,10 +35,12 @@ export const ValidationPanel: React.FC = () => {
   }
 
   const violations = pdm.validation_results || [];
-  const thermalIndex = pdm.thermal_density_index || 0;
-  const totalHeat = pdm.total_heat_loss_watts || 0;
+  const totalHeat = pdm.total_heat_loss_watts;
   const thermalLimit = pdm.validation_policy?.thermal_density_limit_w_per_l ?? 0.45;
-  const actualDensity=totalHeat/Math.max(1,pdm.enclosure_width*pdm.enclosure_height*pdm.enclosure_depth/1_000_000);
+  const volume = pdm.enclosure_width*pdm.enclosure_height*pdm.enclosure_depth/1_000_000;
+  const actualDensity = volume > 0 && Number.isFinite(totalHeat) && totalHeat >= 0
+    ? totalHeat/Math.max(1, volume) : NaN;
+  const savedThermal = thermal?.scope === scope ? thermal : null;
 
   const handleViolationClick = (objId: string) => {
     if (objId && objId !== 'ENCLOSURE') {
@@ -45,22 +68,37 @@ export const ValidationPanel: React.FC = () => {
 
         <div className="flex items-center space-x-4">
           <div className="p-3 bg-slate-950 border border-slate-800 rounded-xl space-y-0.5 text-right">
-            <div className="text-[10px] text-slate-400 font-mono">Heat Dissipation</div>
-            <div className="text-base font-bold font-mono text-amber-400">{totalHeat} W</div>
+            <div className="text-[10px] text-slate-400 font-mono">Nominal catalog loss</div>
+            <div className="text-base font-bold font-mono text-amber-400">{Number.isFinite(totalHeat) && totalHeat >= 0 ? `${totalHeat} W` : 'Unavailable'}</div>
           </div>
           <div className="p-3 bg-slate-950 border border-slate-800 rounded-xl space-y-0.5 text-right">
             <div className="text-[10px] text-slate-400 font-mono">Thermal Density</div>
-            <div
-              className={`text-base font-bold font-mono ${
-                actualDensity > thermalLimit ? 'text-amber-400' : 'text-emerald-400'
-              }`}
-            >
-              {thermalIndex} W/L
+            <div className="text-base font-bold font-mono text-amber-400">
+              {Number.isFinite(actualDensity) ? `${actualDensity.toFixed(6)} W/L` : 'Unavailable'}
             </div>
-            <div className="text-[10px] text-slate-500">Limit {thermalLimit} W/L</div>
+            <div className="text-[10px] text-slate-500">Prototype limit {thermalLimit} W/L</div>
           </div>
         </div>
       </div>
+
+      <section aria-label="Thermal screening explanation" className="bg-slate-900 border border-amber-500/30 rounded-2xl p-6 space-y-3 text-sm text-slate-300">
+        <h3 className="font-bold text-amber-300 flex items-center gap-2"><Thermometer className="w-5 h-5" />Thermal screening: UNRESOLVED</h3>
+        <p>W/L compares nominal catalog losses with enclosure volume under the saved prototype policy. A value below the limit does not establish a safe internal temperature.</p>
+        <p>Temperature estimate unavailable. M08 applicability, reference values and tolerances await qualified review. Simple screening does not validate temperature rise, hotspots or standards compliance.</p>
+        <p>Required inputs include external ambient, actual component loads, exact catalog loss conditions, a complete conductor/contact/device loss ledger, enclosure configuration, exposure and heat-transfer data, and sensitive-device temperature limits.</p>
+        <p className="text-xs text-slate-400">Saved revision details describe the generated snapshot. Workspace edits do not recalculate this assessment.</p>
+        {savedThermal?.screen ? <>
+          <p>Matched catalog loss subtotal: {savedThermal.screen.catalog_loss_subtotal_w === null ? 'unavailable' : `${savedThermal.screen.catalog_loss_subtotal_w} W`} (partial device subtotal).</p>
+          <ul className="list-disc pl-5 space-y-1">
+            {savedThermal.screen.unresolved.map((item, index) => <li key={`${item.code}:${item.reference_id}:${index}`}>
+              <span className="font-mono text-xs">{item.reference_id}: </span>{item.message}
+            </li>)}
+          </ul>
+          <ul className="list-disc pl-5 text-xs text-slate-400 space-y-1">
+            {savedThermal.screen.assumptions.map(text => <li key={text}>{text}</li>)}
+          </ul>
+        </> : <p className="text-amber-300">{savedThermal?.error || 'No thermal input assessment is loaded for this revision; missing data remains unresolved.'}</p>}
+      </section>
 
       {/* Validation Checks Table / List */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-lg space-y-4 p-6">

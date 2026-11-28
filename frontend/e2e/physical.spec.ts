@@ -67,3 +67,51 @@ test('2D release, inspector and 3D input share PDM coordinates and durable undo;
   expect((await readDocument(page)).snapshots.pdm!.routes).toEqual(base.snapshots.pdm!.routes);
   expect(writes.some(u=>/generate|placement\/validate|cad-jobs/.test(u))).toBe(false);
 });
+
+test('explicit lock and duct inspector proposals persist and undo atomically without rerouting',async({page,projectId})=>{
+  await openHarness(page,projectId);await pickComponent(page,'QF001');
+  const base=await readDocument(page),writes:string[]=[];
+  page.on('request',r=>{if(r.method()!=='GET')writes.push(r.url());});
+  await page.getByRole('button',{name:'Lock placement',exact:true}).click();
+  await expect(page.getByText('SetPlacementLock · proposal retained',{exact:true})).toBeVisible();
+  expect(await readDocument(page)).toEqual(base);
+  await page.getByRole('button',{name:'Retry operation',exact:true}).click();
+  await expect.poll(async()=> (await readDocument(page)).snapshots.pdm!.components[0].placement_locked).toBe(true);
+  await expect(page.getByLabel('Inspector x',{exact:true})).toBeDisabled();
+  await expect(page.getByRole('button',{name:'Unlock placement',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Undo operation',exact:true}).click();
+  await expect.poll(async()=> (await readDocument(page)).snapshots.pdm).toEqual(base.snapshots.pdm);
+  await page.getByRole('button',{name:'layout2d',exact:true}).click();
+  // Select the real SVG duct; the shared inspector owns the bounded edit form.
+  await page.getByRole('region',{name:'2D layout canvas'}).locator('svg title').filter({hasText:'Duct:'}).locator('..').click();
+  await expect(page.getByLabel('Infrastructure length',{exact:true})).toBeVisible();
+  await page.getByLabel('Infrastructure length',{exact:true}).fill('450');
+  await page.getByRole('button',{name:'Preview infrastructure edit',exact:true}).click();
+  await expect(page.getByText('ModifyCableDuct · proposal retained',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Retry operation',exact:true}).click();
+  await expect.poll(async()=> (await readDocument(page)).snapshots.pdm!.ducts![0].width).toBe(450);
+  expect((await readDocument(page)).snapshots.pdm!.routes).toEqual(base.snapshots.pdm!.routes);
+  expect((await readDocument(page)).snapshots.pdm!.validation_results[0].type).toBe('ROUTING');
+  await page.getByRole('button',{name:'Save draft',exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>window.panelE2E.state().projectError)).toBeNull();
+  await page.getByRole('button',{name:'Undo operation',exact:true}).click();
+  await expect.poll(async()=> (await readDocument(page)).snapshots.pdm).toEqual(base.snapshots.pdm);
+  expect(writes.some(u=>/generate|placement\/validate|cad-jobs/.test(u))).toBe(false);
+});
+
+test('catalog-qualified synthetic rotation previews, applies, renders and undoes without normalizing unsupported angles',async({page,request})=>{
+  const response=await request.post('/__e2e__/projects?rotations=true');expect(response.ok()).toBeTruthy();
+  const {projectId}=await response.json();await openHarness(page,projectId);await pickComponent(page,'QF001');
+  const base=await readDocument(page);
+  const selector=page.getByLabel('Inspector rotation_deg',{exact:true});await expect(selector).toBeEnabled();
+  expect(await selector.locator('option').allTextContents()).toEqual(['-90°','0°','90°','180°']);
+  await selector.selectOption('90');
+  await expect(page.getByText('RotateComponent · proposal retained',{exact:true})).toBeVisible();
+  expect(await readDocument(page)).toEqual(base);
+  await page.getByRole('button',{name:'Retry operation',exact:true}).click();
+  await expect.poll(async()=> (await readDocument(page)).snapshots.pdm!.components[0].rotation_deg).toBe(90);
+  await expect(selector).toHaveValue('90');
+  expect((await readDocument(page)).snapshots.pdm!.components[0].terminals).toEqual(base.snapshots.pdm!.components[0].terminals);
+  await page.getByRole('button',{name:'Undo operation',exact:true}).click();
+  await expect.poll(async()=> (await readDocument(page)).snapshots.pdm).toEqual(base.snapshots.pdm);
+});

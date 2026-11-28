@@ -44,6 +44,10 @@ OPERATION_STAGES = {
     'MoveSymbol': SCHEMATIC, 'UpdateSchematicLabel': SCHEMATIC,
     'UpdateJunctionPresentation': SCHEMATIC, 'ModifyElectricalConnection': ALL[3:],
     'RegenerateSchematic': SCHEMATIC,
+    'SetPlacementLock': PHYSICAL,
+    'ModifyDINRail': ('routes','physical_validation','bom','cad'),
+    'ModifyCableDuct': ('routes','physical_validation','bom','cad'),
+    'OptimizePlacement': ROUTES,
 }
 
 
@@ -77,6 +81,17 @@ def changed_board(board, kind):
         position = part.position.model_dump()
         position['x'] += 1
         parameters = dict(position_mm=position) if kind == 'MoveComponent' else dict(rotation_deg=0)
+    elif kind=='SetPlacementLock':
+        target=dict(cem_component_id=part.cem_component_id,pdm_component_id=part.id)
+        parameters=dict(locked=True)
+    elif kind=='ModifyDINRail':
+        rail=next(r for r in pdm.rails if r.id==part.rail_id)
+        target=dict(id=rail.id)
+        parameters=dict(position_mm=dict(x=rail.x,y=rail.y,z=rail.z),length_mm=rail.length-1)
+    elif kind=='ModifyCableDuct':
+        duct=next(d for d in pdm.ducts if d.orientation=='HORIZONTAL')
+        target=dict(id=duct.id)
+        parameters=dict(position_mm=dict(x=duct.x,y=duct.y,z=duct.z),length_mm=duct.width+1)
     elif kind == 'UpdateRequirement':
         target, parameters = dict(requirement_id='spare_capacity_pct'), dict(value=21)
         from app.models.requirements import QuestionSchema
@@ -235,6 +250,14 @@ def test_matrix_covers_every_registered_operation():
 
 @pytest.mark.parametrize('kind', OPERATION_STAGES)
 def test_every_operation_matches_full_pass_or_explicit_reconciliation_conflict(board, kind):
+    if kind=='OptimizePlacement':
+        base=deepcopy(board[0]);before=base.model_dump(mode='json')
+        request=operation(base,kind,dict(id=base.snapshots.pdm.id),dict(enclosure_component_version_id='unreviewed-version'))
+        assert REGISTRY[kind].dirty_stages==OPERATION_STAGES[kind]
+        with pytest.raises(DesignError) as error:preview_operations(base,request)
+        assert error.value.code=='OPTIMIZATION_UNRESOLVED'
+        assert base.model_dump(mode='json')==before
+        return  # Reviewed positive proposals are covered by test_locked_placement.
     fixture_before = board[0].model_dump(mode='json')
     _, changed, inputs = changed_board(board, kind)
     before = changed.model_dump(mode='json')

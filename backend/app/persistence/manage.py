@@ -28,8 +28,11 @@ def initialize(database):
 
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument('action',choices=['initialize','status','import-legacy','import-panel-hardware','seed-constraints','verify-baseline','audit-assets','audit-revisions'])
+    parser.add_argument('action',choices=['initialize','status','import-legacy','import-panel-hardware','import-reviewed-catalog','audit-catalog','seed-constraints','verify-baseline','audit-assets','audit-revisions'])
+    parser.add_argument('--sample', type=Path, help='Explicit approved reviewed-catalog packet (no default sample).')
     args=parser.parse_args()
+    if (args.action == 'import-reviewed-catalog') != (args.sample is not None):
+        parser.error('--sample is required only for import-reviewed-catalog.')
     database=Database(Settings.load())
     try:
         if args.action=='initialize': initialize(database)
@@ -47,6 +50,16 @@ def main():
             if not database.ready(): raise RuntimeError('Apply migrations before importing.')
             from app.persistence.import_panel_hardware import import_panel_hardware
             print(json.dumps(import_panel_hardware(database)))
+        elif args.action=='import-reviewed-catalog':
+            if not database.ready(): raise RuntimeError('Apply migrations before importing.')
+            from app.persistence.import_reviewed import import_reviewed_catalog
+            print(json.dumps(import_reviewed_catalog(database, args.sample)))
+        elif args.action=='audit-catalog':
+            if not database.ready(): raise RuntimeError('Apply migrations before auditing.')
+            from app.persistence.catalog_quality import audit_catalog
+            report = audit_catalog(database)
+            print(json.dumps(report))
+            if report['findings']: raise SystemExit(1)
         elif args.action=='seed-constraints':
             if not database.ready(): raise RuntimeError('Apply migrations before seeding constraints.')
             from app.persistence.seed_constraints import seed_constraints

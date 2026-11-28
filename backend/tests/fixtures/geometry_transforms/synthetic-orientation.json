@@ -1,0 +1,118 @@
+{
+  "schema_version": "1.0.0",
+  "conductor": null,
+  "terminals": [
+    {
+      "id": "OUT",
+      "position": {
+        "state": "REVIEWED",
+        "value": {
+          "x": 10,
+          "y": 40,
+          "z": 20,
+          "unit": "mm",
+          "datum": "COMPONENT_LOCAL_ORIGIN"
+        },
+        "evidence_ids": [
+          "test"
+        ]
+      },
+      "capacities": {
+        "state": "MISSING",
+        "value": null,
+        "evidence_ids": []
+      }
+    }
+  ],
+  "mounting": {
+    "permitted_mountings": {
+      "state": "REVIEWED",
+      "value": [
+        {
+          "code": "PLATE",
+          "interface": "Synthetic plate",
+          "conditions": "Test only",
+          "geometry": {
+            "state": "REVIEWED",
+            "value": {
+              "constraint": {
+                "interface": "PLATE",
+                "local_anchor": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "support_offset_y_mm": 0,
+                "support_offset_z_mm": 0
+              },
+              "access_envelopes": []
+            },
+            "evidence_ids": [
+              "test"
+            ]
+          }
+        }
+      ],
+      "evidence_ids": [
+        "test"
+      ]
+    },
+    "permitted_orientations": {
+      "state": "REVIEWED",
+      "value": [
+        {
+          "x": 0,
+          "y": 0,
+          "z": -90,
+          "unit": "deg",
+          "rotation_order": "XYZ"
+        },
+        {
+          "x": 0,
+          "y": 0,
+          "z": 0,
+          "unit": "deg",
+          "rotation_order": "XYZ"
+        },
+        {
+          "x": 0,
+          "y": 0,
+          "z": 90,
+          "unit": "deg",
+          "rotation_order": "XYZ"
+        },
+        {
+          "x": 0,
+          "y": 0,
+          "z": 180,
+          "unit": "deg",
+          "rotation_order": "XYZ"
+        }
+      ],
+      "evidence_ids": [
+        "test"
+      ]
+    }
+  },
+  "heat_loss": {
+    "state": "MISSING",
+    "value": null,
+    "evidence_ids": []
+  },
+  "evidence": [
+    {
+      "id": "test",
+      "kind": "TEST",
+      "reference": "Synthetic software fixture",
+      "locator": "case 1",
+      "source_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "usage_permission_reference": "Synthetic test author",
+      "review": {
+        "reviewer": "SYNTHETIC TEST ONLY",
+        "reviewed_at": "2026-11-28T00:00:00Z",
+        "decision_reference": "synthetic://not-approval",
+        "scope": "Software tests only"
+      }
+    }
+  ]
+}

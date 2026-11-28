@@ -121,7 +121,7 @@ class PinnedComponents(FrozenContract):
 
 class RequirementsInput(FrozenContract):
     context: ElectricalContext
-    algorithm_version: Literal['db-requirements-1'] = 'db-requirements-1'
+    algorithm_version: Literal['db-requirements-2'] = 'db-requirements-2'
     archetype: Literal['DB'] = 'DB'
     answers: Snapshot[dict[str, Any]]
     rules: PinnedRules
@@ -142,7 +142,7 @@ class RequirementsOutput(FrozenContract):
 
 class CalculationsInput(FrozenContract):
     context: ElectricalContext
-    algorithm_version: Literal['db-calculations-1'] = 'db-calculations-1'
+    algorithm_version: Literal['db-calculations-3'] = 'db-calculations-3'
     requirements: RequirementsOutput
 
 
@@ -265,6 +265,9 @@ def selection_stage(inputs: SelectionInput) -> SelectionOutput:
         row = by_catalog[component.catalog_id]
         for field in ('component_version_id', 'product_version_id', 'cad_model_version_id'):
             setattr(component, field, row.get(field))
+        if row.get('engineering_contract') is not None:
+            component.engineering_contract = ComponentRef.model_validate({
+                **component.model_dump(), 'engineering_contract': row['engineering_contract']}).engineering_contract
     _stage_ids((c.id for c in components), 'components')
     if inputs.accepted_components is not None:
         accepted = inputs.accepted_components.read()

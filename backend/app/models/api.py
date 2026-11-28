@@ -2,6 +2,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.models.cem import CanonicalEngineeringModel
 from app.models.pdm import PhysicalDesignModel
+from app.models.catalog_engineering import EngineeringCatalogContract
 
 class InputModel(BaseModel):
     model_config=ConfigDict(extra='forbid',allow_inf_nan=False)
@@ -182,6 +183,7 @@ class CatalogComponentView(BaseModel):
     terminals: list[dict[str,Any]]
     specification: dict[str,Any]
     cad_models: list[dict[str,Any]] | None = None
+    engineering_contract: EngineeringCatalogContract | None = None
 
 class CatalogPageView(BaseModel):
     items: list[CatalogComponentView]

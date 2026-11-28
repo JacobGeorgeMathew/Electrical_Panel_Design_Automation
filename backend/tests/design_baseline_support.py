@@ -54,9 +54,10 @@ def pins():
     paths = [BACKEND / 'requirements.txt', FIXTURES / 'cases.json']
     paths += sorted((BACKEND / 'app/data').glob('*.json'))
     # Hash the actual contracts and implementation, not just a manually bumped label.
-    for folder in ('models', 'services', 'algorithms', 'repositories'):
-        paths += sorted((BACKEND / 'app' / folder).glob('*.py'))
-    paths += [BACKEND / 'app/persistence/assets.py', BACKEND / 'app/persistence/repositories.py']
+    for folder in ('models', 'services', 'algorithms', 'repositories', 'engineering', 'geometry'):
+        paths += sorted((BACKEND / 'app' / folder).rglob('*.py'))
+    paths += [BACKEND / ('app/persistence/'+name) for name in
+              ('assets.py','repositories.py','import_reviewed.py','catalog_quality.py','operations.py')]
     return {
         'engine_version': ENGINE_VERSION,
         'glb_generator': 'panelstudio-primitives/3',

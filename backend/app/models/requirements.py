@@ -1,6 +1,7 @@
 from enum import Enum
 from typing import Any, List, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+from app.models.loads import LoadSchedule
 
 
 class RequirementState(str, Enum):
@@ -45,6 +46,13 @@ class RequirementItem(BaseModel):
     state: RequirementState = RequirementState.PROPOSED
     source: str = "USER"  # "USER", "DEFAULT", "DERIVED"
     message: Optional[str] = None
+
+    @field_validator('value', mode='before', json_schema_input_type=LoadSchedule | Any)
+    @classmethod
+    def load_schedule_contract(cls, value, info):
+        if info.data.get('id') == 'load_schedule':
+            return LoadSchedule.model_validate(value).model_dump(mode='json')
+        return value
 
 
 class RequirementSet(BaseModel):

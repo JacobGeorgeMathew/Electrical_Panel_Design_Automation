@@ -139,7 +139,7 @@ export const Panel3DViewer: React.FC<{embedded?:boolean}> = ({embedded=false}) =
   const preview = artifacts.find(a=>a.file_format==='GLB'&&a.status==='READY');
   useEffect(()=>setShowArtifact(false),[currentRevisionId,designStale,editorTransforms]);
   const warnings = useMemo(() => pdm ? analyzeEditorGeometry(pdm.components, editorTransforms,
-    { width: pdm.enclosure_width, height: pdm.enclosure_height, depth: pdm.enclosure_depth },pdm.validation_policy) : [], [pdm, editorTransforms]);
+    { width: pdm.enclosure_width, height: pdm.enclosure_height, depth: pdm.enclosure_depth },pdm.validation_policy,pdm) : [], [pdm, editorTransforms]);
   const selectedComponent = pdm?.components.find((component) =>
     component.cem_component_id === selectedObjectId || component.id === selectedObjectId) || null;
   const selectedId = selectedComponent?.cem_component_id;
@@ -278,7 +278,7 @@ export const Panel3DViewer: React.FC<{embedded?:boolean}> = ({embedded=false}) =
                 transform={componentTransform(component, editorTransforms[id])}
                 isSelected={selectedId === id} isHovered={hoveredObjectId === id || hoveredObjectId === component.id}
                 exploded={explodedView} hidden={editorHiddenComponentIds.includes(id)}
-                mode={!commandBusy && canEditEngineering() && selectedId === id && editorMode === 'translate' ? 'translate' : null}
+                mode={!commandBusy && canEditEngineering() && !component.placement_locked && selectedId === id && editorMode === 'translate' ? 'translate' : null}
                 snapEnabled={editorSnapEnabled} gridMm={editorGridMm}
                 onSelect={selectObject} onHover={hoverObject} onTransform={updateEditorTransform} onCommit={commitEditorTransform} />;
             })}
@@ -310,7 +310,7 @@ export const Panel3DViewer: React.FC<{embedded?:boolean}> = ({embedded=false}) =
             <div className="grid grid-cols-2 gap-2">
               {(['x', 'y', 'z'] as const).map((field) => <label key={field} className="text-[10px] text-slate-400">
                 Position {field.toUpperCase()} (mm)
-                <input aria-label={`Position ${field.toUpperCase()} in millimeters`} type="number" disabled={!canEditEngineering()} value={Number(selectedTransform[field].toFixed(1))}
+                <input aria-label={`Position ${field.toUpperCase()} in millimeters`} type="number" disabled={!canEditEngineering()||!!selectedComponent.placement_locked} value={Number(selectedTransform[field].toFixed(1))}
                   onChange={(event) => {if(event.target.value!=='')updateNumeric(field, Number(event.target.value));}} onBlur={commitEditorTransform}
                   className="mt-1 w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-100" />
               </label>)}

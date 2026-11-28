@@ -226,7 +226,8 @@ def result(stage, output, *paths):
 
 
 def stage(stage_id, inputs, outputs, prerequisites=(), obligations=('stable_identity',)):
-    return StageContract(id=stage_id, algorithm_version=f'db-{stage_id}-1',
+    version = 3 if stage_id == 'calculations' else 2 if stage_id == 'requirements' else 1
+    return StageContract(id=stage_id, algorithm_version=f'db-{stage_id}-{version}',
         inputs=(*inputs, source('algorithm', f'algorithms.{stage_id}'),
                 source('engine', 'pins.engine_version')),
         outputs=tuple(StageOutput(name=name, paths=paths) for name, paths in outputs),
@@ -291,7 +292,7 @@ STAGE_REGISTRY = StageRegistry(stages=(
     stage('routes', (
         result('placement', 'placement', *ENCLOSURE_PATHS, 'pdm.components', 'pdm.rails', 'pdm.ducts', 'pdm.zones'),
         result('connectivity', 'connectivity', 'cem.connections', 'cem.nets'),
-        source('policy', 'pdm.validation_policy', 'pins.validation_policy_version'),
+        source('policy', 'pdm.validation_policy', 'pins.validation_policy_version', 'pdm.construction.routing_policy'),
     ), (('routes', ('pdm.routes', 'pdm.ducts.*.route_ids', 'pdm.ducts.*.wire_area_mm2',
                    'pdm.ducts.*.capacity_pct')),), ('placement', 'connectivity'),
         ('physical_constraints', 'routing', 'connected_duct_network', 'terminal_endpoints', 'finite_wire_geometry')),

@@ -14,6 +14,7 @@ from app.models.cem import ComponentRef
 from app.models.document import ResolvedDocument
 from app.models.pdm import EnclosureSpec
 from app.models.requirements import QuestionSchema, RequirementState
+from app.models.loads import LoadSchedule
 from app.persistence import models as m
 from app.persistence.repositories import CatalogRepository, identifier
 from app.services.design_errors import DesignError
@@ -43,12 +44,19 @@ def load_choices(session, assets, base, request, archetype_version_id=None):
         if version is None:
             raise DesignError('OPERATION_CATALOG', 'A pinned questionnaire is required.', {})
         template = catalog.template(base.document.archetype, version_id=version)
-        questions = tuple(QuestionSchema.model_validate(q) for q in template['questions'])
+        questions = tuple(RequirementEngine(templates={base.document.archetype: template}).get_questions(base.document.archetype))
     choices, products = {}, set()
     for op in request.operations:
-        if op.type not in ('ChangeComponentRating', 'ResizeEnclosure', 'AddComponent'):
+        if op.type == 'RotateComponent':
+            component=next((c for c in base.snapshots.cem.components if c.id==op.target.cem_component_id),None)
+            version=component.component_version_id if component else None
+            if version is None:continue
+        elif op.type == 'OptimizePlacement':
+            version=op.parameters.enclosure_component_version_id
+        elif op.type in ('ChangeComponentRating', 'ResizeEnclosure', 'AddComponent'):
+            version = op.parameters.component_version_id
+        else:
             continue
-        version = op.parameters.component_version_id
         c, v = m.components, m.component_versions
         row = session.execute(select(c.c.id.label('component_id'), c.c.code, c.c.name,
             c.c.category_code, c.c.component_kind, v).join(v, c.c.id == v.c.component_id)
@@ -62,6 +70,15 @@ def load_choices(session, assets, base, request, archetype_version_id=None):
                 m.product_versions.c.status == 'PUBLISHED'))
             if product is not None:
                 products.add((version, str(product)))
+    if any(op.type=='OptimizePlacement' for op in request.operations):
+        for component in base.snapshots.cem.components:
+            version=component.component_version_id
+            if version is None or version in choices:continue
+            row=session.execute(select(m.components.c.id.label('component_id'),m.components.c.code,m.components.c.name,
+                m.components.c.category_code,m.components.c.component_kind,m.component_versions)
+                .join(m.component_versions,m.components.c.id==m.component_versions.c.component_id)
+                .where(m.component_versions.c.id==identifier(version),m.component_versions.c.status=='PUBLISHED')).mappings().first()
+            if row is not None:choices[version]=catalog._component(row)
     return EngineeringChoices(questions=questions, components=choices, products=frozenset(products))
 
 
@@ -71,21 +88,27 @@ def update_requirement(candidate, op, choices):
     question = next((q for q in choices.questions if q.id == op.target.requirement_id), None)
     if item is None or question is None:
         reject(op, 'OPERATION_TARGET', 'Requirement must exist in the document and permitted questionnaire.')
+    value = op.parameters.value
+    if isinstance(value, LoadSchedule):
+        if item.id != 'load_schedule':
+            reject(op, 'OPERATION_REQUIREMENT', 'A load schedule can only update load_schedule.')
+        value = value.model_dump(mode='json')
     values = {r.id: r.value for r in requirements.items}
-    values[item.id] = op.parameters.value
+    values[item.id] = value
     # Use the existing rules without loading JSON fixture templates. Only inspect
     # this field: an incomplete draft may legitimately have other missing inputs.
     engine = RequirementEngine(templates={requirements.archetype:
         {'questions': [q.model_dump() for q in choices.questions]}})
     evaluated = engine.validate_requirements(requirements.project_id, requirements.archetype, values)
-    checked = next(r for r in evaluated.items if r.id == item.id)
-    if checked.state in (RequirementState.CONFLICTING, RequirementState.MISSING) or checked.source == 'SYSTEM':
+    checked = next((r for r in evaluated.items if r.id == item.id), None)
+    if checked is None or checked.state == RequirementState.CONFLICTING or checked.source == 'SYSTEM' or (
+            checked.state == RequirementState.MISSING and item.id != 'load_schedule'):
         reject(op, 'OPERATION_REQUIREMENT', 'Requirement value is unsupported or not applicable.')
-    if item.value == op.parameters.value:
+    if item.value == value:
         return []
     # Preserve ID, label and unit, and all other requirements' provenance. The
     # original source/value remain available in retained before snapshots/history.
-    desired = dict(value=op.parameters.value, state=RequirementState.PROPOSED,
+    desired = dict(value=value, state=RequirementState.PROPOSED,
                    source=op.origin.kind if op.origin.kind != 'MANUAL' else 'USER', message=None)
     fields = [key for key, value in desired.items() if getattr(item, key) != value
               or (key == 'value' and type(item.value) is not type(value))]

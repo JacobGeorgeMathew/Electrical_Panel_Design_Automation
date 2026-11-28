@@ -43,6 +43,8 @@ def _prepare(base, request, choices=None, *, accept_generation=False):
     changed = False
     last_changed = None
     for index, operation in enumerate(request.operations):
+        if operation.type=='OptimizePlacement' and operation.parameters.candidate_sha256 is None:
+            raise PersistenceError('OPTIMIZATION_PREVIEW_REQUIRED','Review and accept the exact optimization preview before Apply.',409)
         # A previewed proposal is never evidence of acceptance. Only the explicit
         # generation acceptance entry point may apply a retained server proposal.
         if operation.proposal_status == 'PROPOSED' and not (accept_generation and operation.type == 'ApplyGeneration'):

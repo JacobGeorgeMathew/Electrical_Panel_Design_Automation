@@ -42,7 +42,7 @@ export const Layout2DViewer: React.FC<{embedded?:boolean}> = ({embedded=false}) 
   const navigation=useViewportNavigation();
 
   const warnings = useMemo(() => pdm ? analyzeEditorGeometry(pdm.components, editorTransforms,
-    { width: pdm.enclosure_width, height: pdm.enclosure_height, depth: pdm.enclosure_depth },pdm.validation_policy) : [], [pdm, editorTransforms]);
+    { width: pdm.enclosure_width, height: pdm.enclosure_height, depth: pdm.enclosure_depth },pdm.validation_policy,pdm) : [], [pdm, editorTransforms]);
   if (!pdm) return <div className="p-12 text-center text-slate-500 font-mono text-sm">No PDM physical layout loaded. Click "Generate Design" to create the 2D layout.</div>;
 
   const { enclosure_width: width, enclosure_height: height, zones, components, rails, routes } = pdm;
@@ -54,7 +54,7 @@ export const Layout2DViewer: React.FC<{embedded?:boolean}> = ({embedded=false}) 
     if (!drag || drag.id !== id || !svgRef.current) return;
     const point = screenToPanelPoint(svgRef.current, event.clientX, event.clientY);
     const component = components.find((item) => item.cem_component_id === id);
-    if (!component) return;
+    if (!component || component.placement_locked) return;
     const x = snapLayoutValue(point.x - drag.offsetX, editorSnapEnabled, editorGridMm);
     const y = snapLayoutValue(height - point.y - drag.offsetY, editorSnapEnabled, editorGridMm);
     updateEditorTransform(id, { x, y });
@@ -75,7 +75,7 @@ export const Layout2DViewer: React.FC<{embedded?:boolean}> = ({embedded=false}) 
     if(embedded&&editorMode==='select')return;
     const point = screenToPanelPoint(svgRef.current, event.clientX, event.clientY);
     const component = components.find((item) => item.cem_component_id === id);
-    if (!component) return;
+    if (!component || component.placement_locked) return;
     const current = componentTransform(component, editorTransforms[id]);
     setDrag({ id, offsetX: point.x - current.x, offsetY: height - point.y - current.y, pointerId: event.pointerId });
     event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -132,7 +132,7 @@ export const Layout2DViewer: React.FC<{embedded?:boolean}> = ({embedded=false}) 
             <rect x={pdm.mounting_plate_x} y={height - pdm.mounting_plate_y - (pdm.mounting_plate_height ?? height - 60)} width={pdm.mounting_plate_width ?? width - 60} height={pdm.mounting_plate_height ?? height - 60} fill="#1E293B" stroke="#475569" strokeWidth={2} rx={6} />
             {showZones && zones.map((zone, index) => <g key={zone.name} pointerEvents="none"><rect x={zone.x_min} y={height - zone.y_max} width={zone.x_max - zone.x_min} height={zone.y_max - zone.y_min} fill={`hsla(${index * 60},70%,50%,0.08)`} stroke={`hsla(${index * 60},70%,50%,0.3)`} strokeDasharray="5,5" /><text x={zone.x_min + 10} y={height - zone.y_max + 18} fill={`hsla(${index * 60},70%,65%,0.9)`} fontSize="10">ZONE: {zone.name}</text></g>)}
             {(pdm.ducts||[]).map(d=><g key={d.id} onClick={()=>selectObject(d.id)} className="cursor-pointer"><rect x={d.x} y={height-d.y-d.height} width={d.width} height={d.height} fill={selectedObjectId===d.id?'#3B82F6':'#64748B'} fillOpacity={.65} stroke="#CBD5E1" strokeWidth={1}/><title>{d.label}: {d.capacity_pct}% fill, {d.route_ids.length} wires</title></g>)}
-            {rails.map((rail) => <g key={rail.id} pointerEvents="none"><rect x={rail.x} y={height - rail.y - rail.profile_height / 2} width={rail.length} height={rail.profile_height} fill="#475569" stroke="#64748B" rx={2} /><text x={rail.x + 10} y={height - rail.y - 3} fill="#94A3B8" fontSize="9">{rail.label}</text></g>)}
+            {rails.map((rail) => <g key={rail.id} role="button" aria-label={`Select rail ${rail.id}`} tabIndex={0} onClick={()=>selectObject(rail.id)} onKeyDown={e=>{if(e.key==='Enter')selectObject(rail.id);}}><rect x={rail.x} y={height - rail.y - rail.profile_height} width={rail.length} height={rail.profile_height} fill="#475569" stroke="#64748B" rx={2} /><text x={rail.x + 10} y={height - rail.y - 3} fill="#94A3B8" fontSize="9">{rail.label}</text></g>)}
             {showRoutes && wireVisibility && routes.map((route) => route.waypoints.length < 2 ? null : <polyline key={route.id} points={(route.geometry?.centerline||route.waypoints).map((point) => `${point.x},${height - point.y}`).join(' ')} fill="none" stroke={route.color_hex} strokeWidth={selectedObjectId===route.conductor_id||selectedObjectId===route.id||selectedObjectId===route.net_id||selectedObjectId===route.from_component||selectedObjectId===route.to_component?5:2.5} strokeOpacity={0.8} strokeDasharray={route.wire_class === 'NEUTRAL' ? '4,4' : 'none'} onClick={()=>selectObject(route.conductor_id||route.id)} className="cursor-pointer"><title>{route.conductor_id||route.id} | {route.from_component}:{route.from_terminal} to {route.to_component}:{route.to_terminal} | {route.length_mm} mm | {route.bend_count} bends | {route.status||'UNRESOLVED'} | {route.dimension_source||'legacy estimate'}</title></polyline>)}
             {showClearances && warnings.map((warning) => {
               if (warning.type === 'CLEARANCE') return warning.componentIds.map((id) => {
@@ -168,7 +168,7 @@ export const Layout2DViewer: React.FC<{embedded?:boolean}> = ({embedded=false}) 
         <div className="flex items-center justify-between"><h4 className="text-sm font-semibold text-slate-100">Placement properties</h4>{selected && <span className="text-[10px] text-blue-300">{selected.cem_component_id}</span>}</div>
         {selected && selectedTransform ? <>
           <div className="rounded-lg border border-slate-800 bg-slate-950 p-2.5 text-xs"><div className="font-semibold text-slate-100">{selected.name}</div><div className="mt-1 text-slate-400">{selected.category} · {selected.width} × {selected.height} × {selected.depth} mm</div><div className="text-slate-500">PDM ID {selected.id} · {selected.rail_id || 'Plate mounted'}</div></div>
-          <div className="grid grid-cols-2 gap-2">{(['x', 'y', 'z', 'rotation_deg'] as const).map((field) => <label key={field} className="text-[10px] uppercase text-slate-400">{field === 'rotation_deg' ? 'Rotation °' : `${field} mm`}<input aria-label={field === 'rotation_deg' ? 'Rotation degrees' : `${field.toUpperCase()} mm`} type="number" disabled={field==='rotation_deg'||!canEditEngineering()} value={Number(selectedTransform[field].toFixed(1))} step={editorGridMm} onChange={(event) => {if(event.target.value!=='')updateNumeric(field, Number(event.target.value));}} onBlur={commitEditorTransform} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm text-slate-100" /></label>)}</div>
+          <div className="grid grid-cols-2 gap-2">{(['x', 'y', 'z', 'rotation_deg'] as const).map((field) => <label key={field} className="text-[10px] uppercase text-slate-400">{field === 'rotation_deg' ? 'Rotation °' : `${field} mm`}<input aria-label={field === 'rotation_deg' ? 'Rotation degrees' : `${field.toUpperCase()} mm`} type="number" disabled={field==='rotation_deg'||!canEditEngineering()||!!selected.placement_locked} value={Number(selectedTransform[field].toFixed(1))} step={editorGridMm} onChange={(event) => {if(event.target.value!=='')updateNumeric(field, Number(event.target.value));}} onBlur={commitEditorTransform} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm text-slate-100" /></label>)}</div>
           <div className="flex gap-2"><button onClick={() => selectObject(null)} className="editor-tool"><EyeOff className="h-3.5 w-3.5" />Deselect</button><span className="self-center text-[10px] text-slate-500">Apply commits enclosure coordinates through MoveComponent.</span></div>
         </> : <p className="text-xs leading-5 text-slate-400">Select a footprint to edit its physical position and orientation.</p>}
         <div className="mt-auto border-t border-slate-800 pt-3"><div className="mb-2 flex items-center gap-2 text-xs font-semibold text-slate-300"><ShieldAlert className="h-3.5 w-3.5 text-amber-400" />Placement checks <span className="ml-auto font-mono text-slate-500">{warnings.length}</span></div>

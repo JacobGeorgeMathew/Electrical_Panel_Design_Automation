@@ -78,7 +78,7 @@ def test_seed_is_idempotent_and_failed_fixed_generation_preserves_project(api,po
     seed_constraints(postgres_database);seed_constraints(postgres_database)
     with postgres_database.sessions() as s:
         assert s.scalar(select(func.count()).select_from(m.design_rule_versions))==before
-        assert s.scalar(text('SELECT version_num FROM alembic_version'))=='0008_jobs'
+        assert s.scalar(text('SELECT version_num FROM alembic_version'))=='0009_engineering_catalog'
     p=api.post('/api/projects',json={'name':'Strict constraints'}).json();key=p['id']
     saved=historical_design(api,key,expected_version=p['lock_version'])
     assert saved['pdm']['validation_policy']['din_clearance_mm']==4

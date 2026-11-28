@@ -179,11 +179,14 @@ class DesignOrchestrator:
         ducts = self.panel_assembly.ducts(placement, enclosure, plate_cfg)
         try:
             routes = DuctRouter(plate_cfg).route_layout(
-                placement, nets, enclosure.width, enclosure.height, enclosure.depth, ducts=ducts)
+                placement, nets, enclosure.width, enclosure.height, enclosure.depth, ducts=ducts,cem=cem,
+                reviewed=self.panel_assembly.parameters('PANEL_SHELL_STEEL').get('routing_policy')=='reviewed-v1')
         except RoutePlanningError as exc:
             raise DesignError("ROUTING_INFEASIBLE", "An electrical connection could not be routed.",
                               {"connection_id": exc.connection_id, "net_id": exc.net_id,
                                "reason": exc.reason}) from exc
+        except ValueError as exc:
+            raise DesignError('ROUTING_INFEASIBLE','Physical routing data or geometry is unresolved.',{'reason':str(exc)}) from exc
         expected_routes = sum(len(net.connections) for net in nets)
         if len(routes) != expected_routes:
             routed = {route.id.removeprefix("ROUTE-") for route in routes}

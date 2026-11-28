@@ -20,6 +20,31 @@ it('renders server ranges and evaluates conditional questions against server def
   expect(host.querySelector('[aria-label="Supply phases"]')?.getAttribute('max')).toBe('3');
 });
 
+it('starts an incomplete load draft and preserves feeder IDs after rename',async()=>{
+  vi.stubGlobal('fetch',vi.fn(async()=>new Response(JSON.stringify([]))));
+  await act(async()=>{root.render(<Questionnaire/>);await new Promise(r=>setTimeout(r,0));});
+  act(()=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent==='Start per-feeder load schedule')!.click());
+  act(()=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent==='Add feeder')!.click());
+  const before=structuredClone(useProjectStore.getState().requirementValues.load_schedule);
+  expect(before.feeders[0].loads[0].connected_current.value).toBeNull();
+  const input=host.querySelector('[aria-label="Feeder 1 name"]') as HTMLInputElement;
+  act(()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,'Kitchen');input.dispatchEvent(new Event('input',{bubbles:true}));});
+  const after=useProjectStore.getState().requirementValues.load_schedule;
+  expect(after.feeders[0].name).toBe('Kitchen');
+  expect(after.feeders[0].id).toBe(before.feeders[0].id);
+  expect(after.feeders[0].loads).toEqual(before.feeders[0].loads);
+  const current=host.querySelector('[aria-label="Kitchen / Load connected_current"]') as HTMLInputElement;
+  const setCurrent=(v:string)=>act(()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(current,v);current.dispatchEvent(new Event('input',{bubbles:true}));});
+  setCurrent('12');
+  const entered=useProjectStore.getState().requirementValues.load_schedule;
+  expect(entered.feeders[0].loads[0].connected_current).toMatchObject({value:12,unit:'A',state:'CONFIRMED'});
+  expect(entered.evidence[0].kind).toBe('USER');
+  setCurrent('');
+  const cleared=useProjectStore.getState().requirementValues.load_schedule;
+  expect(cleared.feeders[0].loads[0].id).toBe(before.feeders[0].loads[0].id);
+  expect(cleared.feeders[0].loads[0].connected_current).toMatchObject({value:null,state:'MISSING'});
+});
+
 it('uses supported numeric options and applies suggestions only when the user asks',async()=>{
   const questions=[
     {id:'num_feeders',label:'Number of Feeders',type:'number',default:12,options:[4,8,12,16],required:true,validation:{min:4,max:16},depends_on:[]},

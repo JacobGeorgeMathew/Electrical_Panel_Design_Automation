@@ -8,6 +8,13 @@ export function OperationPreview() {
   const stages = state.document.document.dirty_stages;
   const operation=command.proposal?.kind==='operations'?command.proposal.request.operations[0]:null;
   const closure=operation?.type==='RemoveComponent'?command.preview?.consequences[operation.operation_id]:null;
+  const applyOptimization=()=>{
+    if(command.proposal?.kind!=='operations'||!command.preview)return;
+    const proposal=structuredClone(command.proposal),op=proposal.request.operations[0];
+    if(op.type!=='OptimizePlacement')return;
+    op.parameters.candidate_sha256=command.preview.candidate.document.models.pdm!.sha256;
+    proposal.key=crypto.randomUUID();command.propose(proposal);void useCommandStore.getState().commitProposal();
+  };
   const confirmRemoval=()=>{
     if(!closure||command.proposal?.kind!=='operations')return;
     const proposal=structuredClone(command.proposal);
@@ -25,12 +32,17 @@ export function OperationPreview() {
     {command.proposal && <p>{command.proposal.kind === 'operations'
       ? command.proposal.request.operations.map(o => o.type).join(', ') : command.proposal.request.action} · proposal retained</p>}
     {command.error && <p role="alert">{command.error.code}: {command.error.message}</p>}
+    {operation?.type==='OptimizePlacement'&&command.preview&&<div>
+      <p>{command.preview.objective_explanations?.[operation.operation_id]}</p>
+      <p>Review {command.preview.changes.length} snapshot changes. Apply preserves component identities; Recompute is required for routes and CAD.</p>
+      <button className="editor-tool" disabled={command.pending||!!command.error} onClick={applyOptimization}>Apply reviewed placement</button>
+    </div>}
     {closure&&<div aria-label="Removal dependencies"><p>Review removal of {operation?.type==='RemoveComponent'&&operation.target.cem_component_id} and every dependency:</p>
       <ul>{Object.entries(closure.dependencies).filter(([,ids])=>ids.length).map(([kind,ids])=><li key={kind}>{kind}: {ids.join(', ')}</li>)}</ul>
       <button disabled={command.pending} className="editor-tool" onClick={confirmRemoval}>Confirm removal and listed dependencies</button>
     </div>}
     {command.proposal && <div className="flex gap-2">
-      <button disabled={command.pending||operation?.type==='RemoveComponent'||operation?.type==='ModifyElectricalConnection'||operation?.type==='AddComponent'} onClick={()=>void command.commitProposal()} className="editor-tool">Retry operation</button>
+      <button disabled={command.pending||operation?.type==='RemoveComponent'||operation?.type==='ModifyElectricalConnection'||operation?.type==='AddComponent'||operation?.type==='OptimizePlacement'} onClick={()=>void command.commitProposal()} className="editor-tool">Retry operation</button>
       <button disabled={command.pending} onClick={()=>{command.clear();state.resetEditorDraft();}} className="editor-tool">Discard proposal</button>
     </div>}
     <p>Save preserves the working draft. Routes, validation and CAD stay dirty until explicit recompute.</p>

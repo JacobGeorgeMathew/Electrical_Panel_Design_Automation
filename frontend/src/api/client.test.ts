@@ -1,10 +1,22 @@
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
-import {request,ApiError,fetchDocument,saveDocument,fetchRevision} from './client';
+import {request,ApiError,fetchDocument,saveDocument,fetchRevision,previewDBEngineering} from './client';
+import loadFixture from '../types/fixtures/load-schedule-v1.json';
+import type {LoadSchedule} from '../types/loads';
 import {forgetLocalSession} from './localSession';
 beforeEach(()=>forgetLocalSession());
 afterEach(()=>{vi.unstubAllGlobals();vi.unstubAllEnvs();vi.resetModules();});
 
 describe('API failures and cancellation',()=>{
+  it('sends prototype preview through the central authorized client without saving requirements',async()=>{
+    const fetch=vi.fn(async(url:string,_options?:RequestInit)=>new Response(
+      url.endsWith('/local-session') ? JSON.stringify({token:'a'.repeat(64)}) : JSON.stringify({engineering_status:'UNRESOLVED'}),{status:200}));
+    vi.stubGlobal('fetch',fetch);
+    const result = await previewDBEngineering('P/1',{load_schedule:loadFixture as LoadSchedule,phases:3,scenario_id:'scenario-1'});
+    expect(result.engineering_status).toBe('UNRESOLVED');
+    expect(fetch.mock.calls.at(-1)?.[0]).toContain('/projects/P%2F1/requirements/engineering-preview');
+    expect(fetch.mock.calls.at(-1)?.[1]).toMatchObject({method:'POST'});
+    expect(new Headers(fetch.mock.calls.at(-1)?.[1]?.headers).get('X-Panel-Session')).toBe('a'.repeat(64));
+  });
   it('resolves managed catalog assets with a relative API base',async()=>{
     vi.stubEnv('VITE_API_BASE','/api');vi.resetModules();
     const {assetUrl}=await import('./client');

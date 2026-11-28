@@ -4,7 +4,11 @@ from app.models.pdm import EnclosureSpec
 
 
 class EnclosureEngine:
-    """Selects the minimum viable standard enclosure for the DB design."""
+    """Selects a prototype enclosure under saved geometry/density constraints.
+
+    Nominal dissipation and W/L filters do not approve thermal applicability or
+    estimate temperature. M08 remains separate from candidate selection.
+    """
 
     def __init__(self, repo: Optional[EnclosureRepository] = None):
         self.repo = repo or EnclosureRepository()

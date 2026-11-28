@@ -7,6 +7,11 @@ from app.services.design_errors import DesignError
 class NetlistEngine:
     """Creates deterministic electrical nets from the DB graph and component terminals."""
 
+    @staticmethod
+    def check_db_rules(cem, intent):
+        from app.engineering.electrical_rules import check_db_rules
+        return check_db_rules(cem, intent)
+
     def generate_netlist(self, graph: ElectricalGraphModel, components: List[ComponentRef],
                          voltage: float = 415.0, phases: int = 3) -> List[NetRef]:
         by_id = {component.id: component for component in components}

@@ -255,6 +255,12 @@ def test_validation_endpoint_openapi_and_read_only_saved_results(package):
     assert body['results'] == [{'status': 'PASS', 'legacy': True}]
     assert body['aggregate']['prototype_preview_available']
     assert not body['aggregate']['engineering_release_eligible']
+    assert body['thermal_screen']['status'] == 'UNRESOLVED'
+    assert body['thermal_screen']['estimated_rise_k'] is None
+    assert body['thermal_screen']['catalog_loss_subtotal_w'] is None
+    assert any(item['code'] == 'MISSING_LOAD' for item in body['thermal_screen']['unresolved'])
+    thermal = next(check for check in body['aggregate']['checks'] if check['rule']['rule_id'] == 'M08')
+    assert thermal['status'] == 'UNRESOLVED' and thermal['rule']['applicability'] == 'UNKNOWN'
     assert design == original
     schema = app.openapi()['components']['schemas']
     assert schema['ProjectValidationResponse']['properties']['aggregate']['$ref'].endswith('/ValidationReport')

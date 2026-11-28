@@ -7,6 +7,7 @@ from app.models.cem import CanonicalEngineeringModel
 from app.models.pdm import PhysicalDesignModel
 from app.models.validation import ProjectValidationResponse
 from app.services.validation_report import build_validation_report
+from app.engineering.thermal_screen import screen_saved_thermal
 router=APIRouter(prefix='/api/projects/{project_id}/validation',tags=['validation'])
 
 
@@ -30,4 +31,6 @@ def get_validation_report(project_id:str,service=Depends(get_service),session=De
         rule_versions=design['manifest'].get('validation_rule_versions',{}))
     return {'project_id':project_id,'revision_id':design['revision_id'],'violations':design['validation_errors'],
         'results':results,'thermal_density_index':design['pdm']['thermal_density_index'],
-        'total_heat_loss_watts':design['pdm']['total_heat_loss_watts'],'aggregate':aggregate}
+        'total_heat_loss_watts':design['pdm']['total_heat_loss_watts'],'aggregate':aggregate,
+        'thermal_screen':screen_saved_thermal(CanonicalEngineeringModel.model_validate(design['cem']),
+                                             PhysicalDesignModel.model_validate(design['pdm']))}

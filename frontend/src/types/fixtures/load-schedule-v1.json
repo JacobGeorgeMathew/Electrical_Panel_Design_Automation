@@ -1,0 +1,25 @@
+{
+  "schema_version": "1.0.0",
+  "feeders": [{
+    "id": "feeder-lighting",
+    "name": "Lighting",
+    "phase_assignment": {"value": "L1", "state": "CONFIRMED", "evidence_ids": ["brief"]},
+    "loads": [{
+      "id": "load-lighting-east",
+      "name": "East lighting",
+      "connected_current": {"value": 10, "unit": "A", "state": "CONFIRMED", "evidence_ids": ["brief"]},
+      "demand_factor": {"value": 0.8, "unit": "1", "state": "ASSUMED", "evidence_ids": ["demand-assumption"]},
+      "power_factor": {"value": 0.9, "unit": "1", "state": "DERIVED", "evidence_ids": ["pf-method"]}
+    }]
+  }],
+  "environment": {
+    "ambient_temperature": {"value": 35, "unit": "degC", "state": "ASSUMED", "evidence_ids": ["brief"]},
+    "altitude": {"value": 100, "unit": "m", "state": "CONFIRMED", "evidence_ids": ["brief"]},
+    "installation_method": {"value": "Indoor wall mounted; conductor method unreviewed", "state": "ASSUMED", "evidence_ids": ["brief"]}
+  },
+  "evidence": [
+    {"id": "brief", "kind": "USER", "reference": "Synthetic contract example, not site evidence", "locator": "Example A"},
+    {"id": "demand-assumption", "kind": "DOCUMENT", "reference": "Synthetic client demand assumption; applicability unreviewed", "locator": "Example A / demand"},
+    {"id": "pf-method", "kind": "METHOD", "reference": "Synthetic example: P/S = 9/10; not a reviewed method", "locator": "Example A / PF"}
+  ]
+}

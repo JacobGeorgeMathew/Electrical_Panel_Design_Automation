@@ -31,6 +31,31 @@ from app.models.document import SnapshotReference, snapshot_sha256
 from app.persistence.documents import DocumentRepository
 
 
+def seed_synthetic_rotation(db,base):
+    """Run-owned synthetic catalog rows, never actual engineering approval."""
+    from sqlalchemy import insert
+    from app.persistence import models as m
+    from tests.test_rotated_routing import routing_panel
+    physical,electrical=routing_panel()
+    component,part=electrical.components[0],physical.components[0]
+    component_id,version_id=uuid4(),uuid4()
+    code='SYNTHETIC-BROWSER-'+version_id.hex
+    component.id='QF001';component.catalog_id=code;component.component_version_id=str(version_id)
+    part.id='PDM-QF001';part.cem_component_id='QF001';part.zone_name='DIN'
+    payload=component.engineering_contract.model_dump(mode='json')
+    with db.sessions.begin() as session:
+        session.execute(insert(m.components).values(id=component_id,code=code,name='Synthetic rotation test only',category_code='TEST',component_kind='PART'))
+        session.execute(insert(m.component_versions).values(id=version_id,component_id=component_id,version_no=1,status='PUBLISHED',
+            width_mm=20,height_mm=40,depth_mm=40,specification={'synthetic_browser_test':True},engineering_contract=payload))
+        session.execute(insert(m.component_terminals).values(id=uuid4(),component_version_id=version_id,code='OUT',terminal_kind='POWER',coordinate_mm={'x':10,'y':40,'z':20}))
+        session.execute(insert(m.component_mounting).values(id=uuid4(),component_version_id=version_id,mounting_code='PLATE',mounting_parameters={}))
+    base.snapshots.cem.components=[component];base.snapshots.pdm.components=[part];base.snapshots.pdm.rails=[]
+    base.document.pins.catalog_versions['component:QF001']=str(version_id)
+    for kind in ('cem','pdm'):
+        setattr(base.document.models,kind,SnapshotReference(sha256=snapshot_sha256(getattr(base.snapshots,kind))))
+    with db.sessions.begin() as session:DocumentRepository(session).store(base)
+
+
 def main():
     print('E2E interpreter: ' + sys.executable, flush=True)
     print('E2E prefix: ' + sys.prefix, flush=True)
@@ -76,10 +101,11 @@ def main():
             app = create_app(db, local_session=session)
 
             @app.post('/__e2e__/projects')
-            def seed(electrical: bool = False):
+            def seed(electrical: bool = False, rotations: bool = False):
                 # Reuse the qualified operation storage fixture: stable logical
                 # IDs/nonzero offsets, fresh project/document IDs for each test.
                 project_id, base = persisted_base(db)
+                if rotations:seed_synthetic_rotation(db,base)
                 if electrical:
                     # Explicit endpoint roles qualify only this synthetic fixture.
                     # Production UI cannot infer supply/phase evidence from labels.

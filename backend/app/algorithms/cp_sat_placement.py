@@ -20,6 +20,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 from app.algorithms.layout_config import LayoutConfig
 from app.models.cem import ComponentRef
 from app.models.pdm import DINRail, PhysicalComponent, Position3D
+from app.geometry.permissions import mounting_geometry
 
 try:
     from ortools.sat.python import cp_model
@@ -62,6 +63,10 @@ def derive_default_connections(components: Sequence[ComponentRef]) -> List[Conne
 class CPSATPlacementOptimizer:
     def __init__(self, config: Optional[LayoutConfig] = None):
         self.cfg = config or LayoutConfig()
+
+    def solve_existing(self,pdm,cem,locked_ids=()):
+        from app.algorithms.locked_placement import solve_existing
+        return solve_existing(pdm,cem,self.cfg,locked_ids)
 
     # Backward-compatible entry point (same signature as the old class).
     def optimize_placement(self, components, enclosure_width, enclosure_height,
@@ -263,12 +268,15 @@ class CPSATPlacementOptimizer:
                             s.BestObjectiveBound() if terms else None)
 
     def _mk(self, c, x, y, z, rail_id) -> PhysicalComponent:
+        geometry = mounting_geometry(c)
         return PhysicalComponent(
             id=f"PDM-{c.id}", cem_component_id=c.id, name=c.name, category=c.category,
             position=Position3D(x=x, y=y, z=z), width=c.width, height=c.height,
             depth=c.depth, rail_id=rail_id, zone_name=self.cfg.zone_of(c),
             heat_loss_watts=c.heat_loss, cad_model=c.cad_model,
             terminals=c.terminals,
+            mounting_constraint=geometry.constraint if geometry else None,
+            access_envelopes=geometry.access_envelopes if geometry else None,
             color_hex=self.cfg.color_of(c))
 
 

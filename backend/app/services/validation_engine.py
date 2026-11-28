@@ -4,10 +4,16 @@ from shapely.ops import unary_union
 from app.algorithms.layout_config import LayoutConfig
 from app.models.cem import CanonicalEngineeringModel
 from app.models.pdm import PhysicalComponent, PhysicalDesignModel, ValidationViolation
+from app.geometry.transforms import (component_bounds, component_footprint, local_to_enclosure,
+                                     bounds_of, transformed_box, terminal_anchor, TOLERANCE_MM)
 
 
 class ValidationEngine:
-    """Performs 2D computational geometry clearance, boundary containment, and thermal safety checks."""
+    """Checks prototype physical constraints, including density, not thermal safety.
+
+    M08 thermal capability is assessed separately by engineering.thermal_screen.
+    These strict W/L constraints establish no temperature-rise or compliance result.
+    """
 
     def validate_pdm(self, pdm: PhysicalDesignModel, cem: CanonicalEngineeringModel = None,
                      layout_config: LayoutConfig = None) -> List[ValidationViolation]:
@@ -18,12 +24,28 @@ class ValidationEngine:
         components = pdm.components
         enc_w = pdm.enclosure_width
         enc_h = pdm.enclosure_height
+        if cem is not None:
+            from app.geometry.permissions import validate_rotations
+            try:validate_rotations(pdm,cem)
+            except ValueError as exc:
+                violations.append(ValidationViolation(type='ORIENTATION',severity='CRITICAL',object_a=pdm.id,
+                    required_value=0,actual_value=0,unit='deg',message=str(exc)))
 
         # 1. Component Overlap & Clearance Checks
         boxes = []
         for c in components:
-            poly = box(c.position.x, c.position.y, c.position.x + c.width, c.position.y + c.height)
+            try:
+                poly = component_footprint(c)
+            except ValueError as exc:
+                violations.append(ValidationViolation(type='ORIENTATION', severity='CRITICAL', object_a=c.id,
+                    required_value=0, actual_value=0, unit='deg', message=str(exc)))
+                continue
             boxes.append((c, poly))
+
+        # Unsupported geometry cannot enter downstream route/CAD checks.
+        if len(boxes) != len(components):
+            return violations
+        footprints = {id(c): polygon for c, polygon in boxes}
 
         for i in range(len(boxes)):
             c1, poly1 = boxes[i]
@@ -32,8 +54,9 @@ class ValidationEngine:
             plate_x0, plate_y0 = pdm.mounting_plate_x, pdm.mounting_plate_y
             plate_x1 = plate_x0 + (pdm.mounting_plate_width or enc_w - 2 * plate_x0)
             plate_y1 = plate_y0 + (pdm.mounting_plate_height or enc_h - 2 * plate_y0)
-            if (c1.position.x < plate_x0 or c1.position.x + c1.width > plate_x1
-                    or c1.position.y < plate_y0 or c1.position.y + c1.height > plate_y1):
+            x0, y0, x1, y1 = poly1.bounds
+            if (x0 < max(0, plate_x0) - TOLERANCE_MM or x1 > min(enc_w, plate_x1) + TOLERANCE_MM
+                    or y0 < max(0, plate_y0) - TOLERANCE_MM or y1 > min(enc_h, plate_y1) + TOLERANCE_MM):
                 violations.append(ValidationViolation(
                     type="BOUNDARY",
                     severity="CRITICAL",
@@ -126,17 +149,17 @@ class ValidationEngine:
                         object_b=component_id, required_value=1, actual_value=0, unit="references",
                         message=f"Route {route.id} has no valid {side} terminal reference."))
                     continue
-                from app.algorithms.jps_theta_star import JPSThetaStarRouter
-                try:expected=JPSThetaStarRouter()._component_terminal(component,terminal_id)
+                try:expected=terminal_anchor(component,terminal_id)
                 except ValueError:
                     violations.append(ValidationViolation(type='TERMINAL',severity='CRITICAL',object_a=route.id,
                         required_value=1,actual_value=0,unit='coordinates',message='Terminal coordinates are missing or invalid.'))
                     continue
                 actual = (waypoint.x, waypoint.y, waypoint.z)
                 deviation = max(abs(expected[i] - actual[i]) for i in range(3))
-                if deviation > 0.11:
+                tolerance=TOLERANCE_MM if component.mounting_constraint is not None or component.rotation_deg!=0 or route.routing_algorithm=='duct-Manhattan-A*/data-v1' else .11
+                if deviation > tolerance:
                     violations.append(ValidationViolation(type="TERMINAL", severity="CRITICAL", object_a=route.id,
-                        object_b=component_id, required_value=0, actual_value=round(deviation, 2), unit="mm",
+                        object_b=component_id, required_value=tolerance, actual_value=deviation, unit="mm",
                         message=f"Route {route.id} does not begin or end at its declared {side} terminal."))
 
             if len(route.waypoints) >= 2:
@@ -149,9 +172,7 @@ class ValidationEngine:
                             continue
                         if index == last_segment and component is endpoint_components[1]:
                             continue
-                        footprint = box(component.position.x, component.position.y,
-                                        component.position.x + component.width,
-                                        component.position.y + component.height)
+                        footprint = footprints[id(component)]
                         if buffered_segment.intersects(footprint):
                             violations.append(ValidationViolation(type="ROUTE_CLEARANCE", severity="CRITICAL",
                                 object_a=route.id, object_b=component.id, required_value=clearance,
@@ -159,6 +180,34 @@ class ValidationEngine:
                             break
 
         if cem is not None:
+            electrical={c.id:c for c in cem.components}
+            zones={z.name:z for z in pdm.zones}
+            for component in pdm.components:
+                source=electrical.get(component.cem_component_id)
+                if source is None or source.engineering_contract is None or component.mounting_constraint is None:continue
+                zone=zones.get(component.zone_name);lo,hi=component_bounds(component)
+                if zone is None or any(lo[k]<getattr(zone,axis+'_min')-TOLERANCE_MM or hi[k]>getattr(zone,axis+'_max')+TOLERANCE_MM for k,axis in enumerate(('x','y','z'))):
+                    violations.append(ValidationViolation(type='ZONE',severity='CRITICAL',object_a=component.id,
+                        required_value=1,actual_value=0,unit='functional zone',message='Reviewed device envelope leaves its assigned functional zone or the zone is missing.'))
+            strict=pdm.construction.get('routing_policy')=='reviewed-v1' or any(c.conductor_catalog is not None for c in cem.connections) or any(d.capacity_contract is not None for d in pdm.ducts)
+            if strict and (cem.connections or pdm.routes):
+                from types import SimpleNamespace
+                from app.algorithms.routing_constraints import reviewed_plan,check_duct_capacity
+                try:
+                    plan=reviewed_plan(SimpleNamespace(components=pdm.components),cem.nets,pdm.ducts,cem)
+                    for duct in pdm.ducts:check_duct_capacity(duct,pdm.routes)
+                    for route in pdm.routes:
+                        dimension=plan['dimensions'].get(route.conductor_id)
+                        if dimension is None or (route.wire_diameter_mm,route.minimum_bend_radius_mm)!=dimension:
+                            raise ValueError('Routed conductor dimensions differ from exact-version evidence.')
+                        connection=next((c for c in cem.connections if c.id==route.conductor_id),None)
+                        if (connection is None or connection.conductor_catalog is None
+                                or route.routing_algorithm!='duct-Manhattan-A*/data-v1'
+                                or route.routing_config.get('conductor_component_version_id')!=connection.conductor_catalog.component_version_id):
+                            raise ValueError('Reviewed route lacks its active routing method and exact conductor version reference.')
+                except ValueError as exc:
+                    violations.append(ValidationViolation(type='ROUTING_DATA',severity='CRITICAL',object_a=pdm.id,
+                        required_value=1,actual_value=0,unit='reviewed evidence',message=str(exc)))
             cem_ids = {component.id for component in cem.components}
             pdm_ids = {component.cem_component_id for component in pdm.components}
             for missing in sorted(cem_ids - pdm_ids):
@@ -190,11 +239,12 @@ class ValidationEngine:
             for d in pdm.ducts:
                 if (d.x<pdm.mounting_plate_x or d.y<pdm.mounting_plate_y or
                     d.x+d.width>pdm.mounting_plate_x+(pdm.mounting_plate_width or enc_w) or
-                    d.y+d.height>pdm.mounting_plate_y+(pdm.mounting_plate_height or enc_h) or d.z+d.depth>pdm.enclosure_depth):
+                    d.y+d.height>pdm.mounting_plate_y+(pdm.mounting_plate_height or enc_h) or
+                    d.z<pdm.mounting_plate_z or d.z+d.depth>pdm.enclosure_depth):
                     problem('DUCT_BOUNDARY',d.id,'Wiring duct leaves the backplate or enclosure.')
                 footprint=box(d.x,d.y,d.x+d.width,d.y+d.height)
                 for c in components:
-                    if footprint.intersection(box(c.position.x,c.position.y,c.position.x+c.width,c.position.y+c.height)).area>.01:
+                    if footprint.intersection(footprints[id(c)]).area>.01:
                         problem('DUCT_COLLISION',d.id,f'Wiring duct overlaps component {c.id}.')
                 import math
                 used_area=sum(math.pi*(r.wire_diameter_mm/2)**2 for r in pdm.routes if d.id in r.duct_ids)
@@ -223,4 +273,50 @@ class ValidationEngine:
                 violations.append(ValidationViolation(type='BOUNDARY',severity='CRITICAL',object_a=c.id,
                     required_value=pdm.enclosure_depth-5,actual_value=c.position.z+c.depth,unit='mm',
                     message='Component depth leaves the cabinet cavity or intersects the backplate.'))
+        violations.extend(self.validate_mounting_and_access(pdm))
         return violations
+
+    def validate_mounting_and_access(self, pdm):
+        """Independent datum and service-volume checks for declared data.
+
+        No inferred mounting/access PASS is assigned to historical components
+        without these records. Reviewed physical paths must supply both.
+        """
+        failures = []
+        rails = {r.id: r for r in pdm.rails}
+
+        def fail(kind, c, message, other=None):
+            failures.append(ValidationViolation(type=kind, severity='CRITICAL', object_a=c.id,
+                object_b=other, required_value=0, actual_value=1, unit='mm', message=message))
+
+        for c in pdm.components:
+            constraint = c.mounting_constraint
+            if constraint:
+                point = local_to_enclosure(c, tuple(getattr(constraint.local_anchor, k) for k in ('x', 'y', 'z')))
+                if constraint.interface == 'DIN':
+                    rail = rails.get(c.rail_id)
+                    if rail is None or rail.orientation != 'HORIZONTAL' or rail.profile_height!=35 or rail.profile_depth!=7.5:
+                        fail('MOUNTING', c, 'A supported horizontal 35/7.5 mm DIN rail is required.', c.rail_id)
+                    elif (not rail.x-TOLERANCE_MM <= point[0] <= rail.x+rail.length+TOLERANCE_MM
+                          or abs(point[1]-rail.y-constraint.support_offset_y_mm) > TOLERANCE_MM
+                          or abs(point[2]-rail.z-rail.profile_depth-constraint.support_offset_z_mm) > TOLERANCE_MM):
+                        fail('MOUNTING', c, 'Device mounting datum does not lie on its declared DIN support.', rail.id)
+                elif c.rail_id or abs(point[2]-pdm.mounting_plate_z-constraint.support_offset_z_mm) > TOLERANCE_MM:
+                    fail('MOUNTING', c, 'Device mounting datum does not lie on the mounting plate.')
+            for envelope in c.access_envelopes or []:
+                lower = tuple(getattr(envelope.local_min, k) for k in ('x', 'y', 'z'))
+                upper = tuple(getattr(envelope.local_max, k) for k in ('x', 'y', 'z'))
+                if any(a >= b for a, b in zip(lower, upper)):
+                    fail('ACCESSIBILITY', c, 'Access envelope must have positive extents.'); continue
+                lo, hi = bounds_of(transformed_box(c, lower, upper))
+                if any(lo[k] < -TOLERANCE_MM or hi[k] > bound+TOLERANCE_MM
+                       for k, bound in enumerate((pdm.enclosure_width, pdm.enclosure_height, pdm.enclosure_depth))):
+                    fail('ACCESSIBILITY', c, 'Service access leaves the enclosure cavity.')
+                obstacles = [(other.id, *component_bounds(other)) for other in pdm.components if other.id != c.id]
+                obstacles += [(d.id, (d.x, d.y, d.z), (d.x+d.width, d.y+d.height, d.z+d.depth)) for d in pdm.ducts]
+                obstacles += [(r.id,(r.x,r.y,r.z),(r.x+r.length,r.y+r.profile_height,r.z+r.profile_depth))
+                              for r in pdm.rails if r.id!=c.rail_id]
+                for identity, a, b in obstacles:
+                    if all(min(hi[k], b[k])-max(lo[k], a[k]) > TOLERANCE_MM for k in range(3)):
+                        fail('ACCESSIBILITY', c, 'Service access intersects a device or cable duct.', identity)
+        return failures

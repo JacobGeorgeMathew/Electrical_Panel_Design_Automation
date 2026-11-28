@@ -9,6 +9,12 @@ class ComponentSelector:
     def __init__(self, comp_repo: Optional[ComponentRepository] = None):
         self.comp_repo = comp_repo or ComponentRepository()
 
+    @staticmethod
+    def select_feeders(schedule, **inputs):
+        """Load-aware adapter; requires detached exact-version catalog evidence."""
+        from app.engineering.selection import select_feeders
+        return select_feeders(schedule, **inputs)
+
     def select_components(self, incomer_rating: float, num_feeders: int, phases: int = 3,
                           neutral_required: bool = True, busbar_rating: Optional[float] = None) -> List[ComponentRef]:
         selected = []
@@ -213,4 +219,10 @@ class ComponentSelector:
                 terminals=term.get("terminals", [])
             ))
 
+        for component in selected:
+            row = self.comp_repo.get_by_id(component.catalog_id)
+            if row and row.get('engineering_contract') is not None:
+                component.engineering_contract = ComponentRef.model_validate({
+                    **component.model_dump(), 'engineering_contract': row['engineering_contract']}).engineering_contract
+                component.component_version_id = row.get('component_version_id')
         return selected

@@ -5,6 +5,8 @@ from typing import Protocol
 from uuid import UUID, uuid4
 
 from sqlalchemy import and_, delete, exists, func, insert, or_, select, update
+from pydantic import ValidationError
+from app.models.catalog_engineering import EngineeringCatalogContract
 from app.persistence import models as m
 from app.persistence.assets import AssetStore
 
@@ -65,13 +67,16 @@ class CatalogRepository:
             terminals.append({'id':terminal['code'],'label':terminal['code'],'type':terminal['electrical_role'] or 'POWER',
                               **xyz,'connection_type':terminal['connection_type'],
                               'conductor_min_mm2':terminal['conductor_min_mm2'],'conductor_max_mm2':terminal['conductor_max_mm2']})
-        mount=self.s.execute(select(m.component_mounting).where(m.component_mounting.c.component_version_id==v_id)).mappings().first()
+        mounts=list(self.s.execute(select(m.component_mounting).where(
+            m.component_mounting.c.component_version_id==v_id)).mappings())
+        mount=mounts[0] if mounts else None
         thermal=self.s.execute(select(m.component_thermal_specs).where(m.component_thermal_specs.c.component_version_id==v_id)).mappings().first()
         product=self.s.execute(select(m.products.c.manufacturer_sku,m.manufacturers.c.name.label('manufacturer'),m.product_versions.c.id.label('product_version_id'))
             .select_from(m.product_versions.join(m.products,m.products.c.id==m.product_versions.c.product_id).join(m.manufacturers,m.manufacturers.c.id==m.products.c.manufacturer_id))
             .where(m.product_versions.c.component_version_id==v_id,m.product_versions.c.status=='PUBLISHED')
             .order_by(m.product_versions.c.version_no.desc(),m.products.c.manufacturer_sku)).mappings().first()
         specs=row['specification'] or {}
+        engineering = self._engineering_contract(row.get('engineering_contract'), terminals, mounts)
         result={'id':str(row['component_id']),'code':row['code'],'catalog_id':row['code'],'component_version_id':str(v_id),
             'version_no':row['version_no'],'name':row['name'],'category':row['category_code'],'kind':row['component_kind'],
             'current_rating':row['rated_current_a'] or 0,'rated_voltage_v':row['rated_voltage_v'],
@@ -81,8 +86,38 @@ class CatalogRepository:
             'heat_loss':thermal['heat_loss_w'] or 0 if thermal else 0,'terminals':terminals,
             'cad_model':specs.get('cad_source_hint',''),'specification':specs,
             'manufacturer':product['manufacturer'] if product else None,'sku':product['manufacturer_sku'] if product else None,
-            'product_version_id':str(product['product_version_id']) if product else None}
+            'product_version_id':str(product['product_version_id']) if product else None,
+            'engineering_contract': engineering}
         return serial(result)
+
+    @staticmethod
+    def _engineering_contract(payload, terminals, mounts):
+        if payload is None:
+            return None
+        try:
+            contract = EngineeringCatalogContract.model_validate(payload)
+            if contract.terminals is not None and {t.id for t in contract.terminals} != {t['id'] for t in terminals}:
+                raise ValueError('Terminal IDs differ from their pinned component version.')
+            if contract.mounting and contract.mounting.permitted_mountings.value:
+                codes = {mount['mounting_code'] for mount in mounts}
+                if any(item.code not in codes for item in contract.mounting.permitted_mountings.value):
+                    raise ValueError('Mounting permission differs from its pinned component version.')
+            return contract.model_dump(mode='json')
+        except (ValidationError, ValueError, TypeError):
+            raise PersistenceError('CATALOG_ENGINEERING_INTEGRITY',
+                'Pinned catalog engineering evidence is invalid or incompatible.', 409) from None
+
+    def engineering_contract(self, version_id):
+        """Read an exact historical pin; never substitute the latest version."""
+        version_id = identifier(version_id)
+        row = self.s.execute(select(m.component_versions).where(m.component_versions.c.id == version_id)).mappings().first()
+        if row is None:
+            raise PersistenceError('COMPONENT_VERSION_NOT_FOUND', 'Component version was not found.', 404)
+        terminals = [{'id': code} for code in self.s.scalars(select(m.component_terminals.c.code).where(
+            m.component_terminals.c.component_version_id == version_id))]
+        mounts = list(self.s.execute(select(m.component_mounting.c.mounting_code).where(
+            m.component_mounting.c.component_version_id == version_id)).mappings())
+        return self._engineering_contract(row['engineering_contract'], terminals, mounts)
 
     def get_component(self, key):
         c=m.components
@@ -123,13 +158,17 @@ class CatalogRepository:
         return [{**self._component(r),'id':r['code']} for r in rows if r['category_code']!='ENCLOSURE']
 
     def hardware_catalog(self):
-        rows=self.s.execute(self._query().where(m.component_versions.c.specification['import_source'].astext=='panel-hardware-v1')
+        rows=self.s.execute(self._query().where(or_(m.component_versions.c.specification['import_source'].astext=='panel-hardware-v1',
+                            m.component_versions.c.specification['hardware_component'].as_boolean()==True))
                             .order_by(m.components.c.code)).mappings()
         return [self._component(r) for r in rows]
 
     def enclosures(self):
         rows=self.s.execute(self._query().where(m.components.c.category_code=='ENCLOSURE',
-            m.component_versions.c.specification['import_source'].astext=='legacy-json-v1').order_by(m.components.c.code)).mappings()
+            or_(m.component_versions.c.specification['import_source'].astext=='legacy-json-v1',
+                (m.component_versions.c.specification['runtime_role'].astext=='ENCLOSURE') &
+                (m.component_versions.c.engineering_contract['enclosure']['state'].astext=='REVIEWED') &
+                (m.component_versions.c.specification['geometry']['state'].astext=='REVIEWED'))).order_by(m.components.c.code)).mappings()
         result=[]
         for row in rows:
             c=self._component(row)
@@ -318,7 +357,7 @@ class ProjectRepository:
                 value={'value':item.value,'label':item.label,'source':item.source,'state':item.state.value},unit_code=item.unit,
                 resolution_status='CONFLICT' if item.state.value=='CONFLICTING' else 'RESOLVED'))
             answer_id=None
-            if item.id in answers and template['questionnaire_version_id']:
+            if item.id in answers and template['questionnaire_version_id'] and item.id in question_map:
                 answer_id=uuid4()
                 self.s.execute(insert(m.question_answers).values(id=answer_id,session_id=session_id,
                     question_id=identifier(question_map[item.id]['question_id']),answer_value=answers[item.id],actor_id='local-user'))

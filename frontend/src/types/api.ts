@@ -1,5 +1,6 @@
 import type { CanonicalEngineeringModel } from './cem';
 import type { PhysicalDesignModel, ValidationViolation } from './pdm';
+import type { EngineeringCatalogContract } from './catalogEngineering';
 
 export interface Artifact {
   id: string; file_format: string; sha256: string | null; byte_size: number | null;
@@ -34,6 +35,7 @@ export interface CatalogComponent {
   current_rating: number; rated_voltage_v: number | null; breaking_capacity: number; poles: number;
   width: number; height: number; depth: number; mounting: string; manufacturer: string | null; sku: string | null;
   specification: Record<string, any>; terminals: Record<string, any>[]; cad_models?: CadModel[];
+  engineering_contract?: EngineeringCatalogContract | null;
 }
 export interface CatalogPage { items: CatalogComponent[]; total: number; page: number; page_size: number; }
 export interface Enclosure extends CatalogComponent { parameters: CadModel[]; mounting_plate_width: number; mounting_plate_height: number; }

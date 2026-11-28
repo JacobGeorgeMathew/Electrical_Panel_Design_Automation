@@ -5,6 +5,7 @@ from app.models.cem import ComponentRef
 from app.models.operations import CascadeConfirmation
 from app.models.electrical_topology import ElectricalTopologyEvidence
 from app.models.pdm import PhysicalComponent
+from app.geometry.permissions import mounting_geometry,validate_rotations
 from app.persistence.assets import content_hash
 from app.services.design_errors import DesignError
 from app.services.operations.engineering import catalog_choice, reject
@@ -42,21 +43,24 @@ def add_component(candidate, op, choices):
         reject(op, 'OPERATION_TARGET', 'Placement requires an existing zone and rail, when specified.')
     if row['mounting'] == 'DIN' and intent.rail_id is None:
         reject(op, 'OPERATION_TARGET', 'DIN devices require explicit rail intent.')
-    if any(c.rotation_deg != 0 for c in pdm.components):
-        reject(op, 'UNSUPPORTED_ROTATION', 'Adding to rotated layouts requires validated oriented geometry support.')
+    try:validate_rotations(pdm,cem)
+    except ValueError as exc:reject(op,'UNSUPPORTED_ROTATION',str(exc))
     values = {k: row[k] for k in ('name', 'category', 'current_rating', 'breaking_capacity', 'poles',
         'width', 'height', 'depth', 'mounting', 'heat_loss', 'cad_model', 'terminals',
         'component_version_id', 'product_version_id')}
-    component = ComponentRef(id=electrical_id, catalog_id=row['code'], **values)
+    component = ComponentRef(id=electrical_id, catalog_id=row['code'], **values,engineering_contract=row.get('engineering_contract'))
     position = intent.position_mm.model_dump()
     terminals = []
     for terminal in component.terminals:
         if any(type(terminal.get(axis)) not in (int, float) for axis in ('x', 'y', 'z')):
             reject(op, 'OPERATION_CATALOG', 'Pinned catalog terminals require local millimetre coordinates.')
-        terminals.append({**terminal, **{axis: terminal[axis] + position[axis] for axis in position}})
+        terminals.append(dict(terminal))
+    geometry=mounting_geometry(component)
     physical = PhysicalComponent(id=physical_id, cem_component_id=electrical_id,
         position=position, rail_id=intent.rail_id, zone_name=intent.zone_name,
         heat_loss_watts=component.heat_loss, terminals=terminals,
+        mounting_constraint=geometry.constraint if geometry else None,
+        access_envelopes=geometry.access_envelopes if geometry else None,
         **{k: getattr(component, k) for k in ('name', 'category', 'width', 'height', 'depth', 'cad_model')})
     zone = next(z for z in pdm.zones if z.name == intent.zone_name)
     if (position['x'] < zone.x_min or position['y'] < zone.y_min or position['z'] < zone.z_min

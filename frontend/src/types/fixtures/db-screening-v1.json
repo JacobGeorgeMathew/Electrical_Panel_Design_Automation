@@ -1,0 +1,32 @@
+{
+  "request": {
+    "method_id": "M05",
+    "method_version": "0.2.0",
+    "variant": "COEFFICIENT",
+    "case": {
+      "phases": 3,
+      "voltage_reference": "LL",
+      "frequency_hz": 50,
+      "route_id": "fixture-route",
+      "connection_id": "fixture-conductor",
+      "cable_id": "publisher-example-cable",
+      "cable_version": "source-example-29653"
+    },
+    "quantities": [
+      {"id":"length","key":"route_length_mm","value":50000,"unit":"mm","evidence_ids":["publisher-example"]},
+      {"id":"external","key":"external_length_m","value":0,"unit":"m","evidence_ids":["publisher-example"]},
+      {"id":"service","key":"service_length_m","value":0,"unit":"m","evidence_ids":["publisher-example"]},
+      {"id":"current","key":"current_a","value":100,"unit":"A","evidence_ids":["publisher-example"]},
+      {"id":"voltage","key":"voltage_v","value":400,"unit":"V","evidence_ids":["publisher-example"]},
+      {"id":"upstream","key":"upstream_drop_v","value":10,"unit":"V","evidence_ids":["publisher-example"]},
+      {"id":"limit","key":"limit_pct","value":3.75,"unit":"%","evidence_ids":["synthetic-equality-limit"]},
+      {"id":"coefficient","key":"coefficient_v_a_km","value":1,"unit":"V/A/km","evidence_ids":["publisher-example"]}
+    ],
+    "evidence_ids": ["publisher-example","synthetic-equality-limit"]
+  },
+  "expected": {
+    "status": "MET",
+    "review_status": "PENDING_QUALIFIED_REVIEW",
+    "total_drop_pct": 3.75
+  }
+}

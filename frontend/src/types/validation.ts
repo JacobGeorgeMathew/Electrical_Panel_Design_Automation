@@ -69,4 +69,5 @@ export interface ProjectValidationResponse {
   thermal_density_index: number;
   total_heat_loss_watts: number;
   aggregate: ValidationReport;
+  thermal_screen: import('./thermal').ThermalScreen;
 }

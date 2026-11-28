@@ -12,6 +12,8 @@ from app.models.operations import OperationPreview, OperationPreviewRequest, Ope
 from app.services.operations.engineering import (EngineeringChoices, update_requirement,
     change_component_rating, resize_enclosure)
 from app.services.operations.physical import move_component, rotate_component
+from app.services.operations.infrastructure import modify_infrastructure, set_placement_lock
+from app.services.operations.optimization import optimize_placement
 from app.services.operations.components import add_component, remove_component, removal_consequences
 from app.services.operations.schematic import (move_symbol, update_label, update_junction,
                                               modify_connection, regenerate_schematic)
@@ -45,6 +47,14 @@ class OperationDefinition:
 
 
 REGISTRY = MappingProxyType({
+    'OptimizePlacement': OperationDefinition('pdm', optimize_placement, ('pdm.components.*.position',),
+        ('physical_constraints','routing','physical_validation')),
+    'ModifyDINRail': OperationDefinition('pdm', modify_infrastructure, ('pdm.rails','pdm.components.*.position','pdm.accessories'),
+        ('physical_constraints','routing','physical_validation')),
+    'ModifyCableDuct': OperationDefinition('pdm', modify_infrastructure, ('pdm.ducts','pdm.components.*.position'),
+        ('physical_constraints','routing','physical_validation')),
+    'SetPlacementLock': OperationDefinition('pdm', set_placement_lock, ('generation_intent.locked_placements',),
+        ('physical_constraints','routing','physical_validation')),
     'ApplyGeneration': OperationDefinition('requirements', apply_generation, (), (), ('cem', 'pdm', 'schematic')),
     'MoveSymbol': OperationDefinition('schematic', move_symbol, ('schematic.symbols.*.position',), ()),
     'UpdateSchematicLabel': OperationDefinition('schematic', update_label,
@@ -87,7 +97,7 @@ def preview_operations(resolved: ResolvedDocument, request: OperationPreviewRequ
             or request.expected_version != doc.lock_version or request.base_revision_id != doc.base_revision_id):
         raise PersistenceError('DOCUMENT_CONFLICT', 'Preview base changed. Retain edits and reload for comparison.', 409)
     before_hash = document_hash(doc)
-    changes, checks, consequences = [], [], {}
+    changes, checks, consequences, explanations = [], [], {}, {}
     for op in request.operations:
         definition = REGISTRY[op.type]
         if tuple(op.affected_models) != definition.models:
@@ -104,10 +114,11 @@ def preview_operations(resolved: ResolvedDocument, request: OperationPreviewRequ
             raise PersistenceError('OPERATION_PRECONDITION', 'Every affected model requires its current snapshot precondition.', 409)
         if op.type == 'RemoveComponent':
             consequences[str(op.operation_id)] = removal_consequences(candidate, op)
+        if op.type == 'OptimizePlacement':
+            explanations[str(op.operation_id)]='Weighted Manhattan connection distance and heat-height penalty; locks, zones, mounting, access and clearance remain hard constraints. Existing infrastructure, orientations and depth remain fixed.'
         with span('operation', project_id=doc.project_id, document_id=doc.document_id,
                   batch_id=request.batch_id, operation_id=op.operation_id):
-            fields = (definition.handler(candidate, op) if op.type in ('MoveComponent', 'RotateComponent')
-                      else definition.handler(candidate, op, choices or EngineeringChoices()))
+            fields = definition.handler(candidate, op, choices or EngineeringChoices())
         changed_models = []
         for kind in definition.models:
             value = getattr(candidate.snapshots, kind)
@@ -143,4 +154,4 @@ def preview_operations(resolved: ResolvedDocument, request: OperationPreviewRequ
     return OperationPreview(batch_id=request.batch_id, base_sequence=request.base_sequence,
         before_content_sha256=before_hash, after_content_sha256=document_hash(doc), changes=changes,
         required_checks=[RequiredCheck(code=code) for code in checks],
-        dirty_stages=doc.dirty_stages, candidate=candidate, consequences=consequences)
+        dirty_stages=doc.dirty_stages, candidate=candidate, consequences=consequences,objective_explanations=explanations)

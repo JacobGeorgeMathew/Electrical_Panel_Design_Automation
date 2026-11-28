@@ -7,6 +7,7 @@ import { EnclosureConfigurator } from '../projects/EnclosureConfigurator';
 import {BoltLoader} from '../common/BoltLoader';
 import './Questionnaire.css';
 import { Sliders, CheckCircle2, AlertTriangle, Cpu } from 'lucide-react';
+import {LoadScheduleEditor} from './LoadScheduleEditor';
 
 const dependencyMatches = (dep: any, value: any) => {
   switch (dep.operator) {
@@ -61,14 +62,15 @@ export const Questionnaire: React.FC = () => {
   const visibleQuestions = questions.filter(q => q.depends_on.every(dep => dependencyMatches(dep, effectiveValues[dep.field])));
 
   const suggestionValues=JSON.stringify({num_feeders:effectiveValues.num_feeders,phases:effectiveValues.phases,spare_capacity_pct:effectiveValues.spare_capacity_pct});
+  const hasLoadSchedule = 'load_schedule' in requirementValues;
   useEffect(()=>{
-    if(!questions.length)return;
     const abort=new AbortController();setSuggestions(null);setSuggestionError(false);
+    if(!questions.length||hasLoadSchedule)return;
     const timer=setTimeout(()=>fetchRequirementSuggestions(projectId,selectedArchetype,JSON.parse(suggestionValues),abort.signal)
       .then(result=>{if(!abort.signal.aborted&&result?.suggestions)setSuggestions(result);})
       .catch(()=>{if(!abort.signal.aborted)setSuggestionError(true);}),200);
     return()=>{clearTimeout(timer);abort.abort();};
-  },[projectId,selectedArchetype,suggestionValues,questions]);
+  },[projectId,selectedArchetype,suggestionValues,questions,hasLoadSchedule]);
 
   const handleValueChange = (id: string, val: any) => {
     setRequirementValue(id, val);
@@ -135,6 +137,8 @@ export const Questionnaire: React.FC = () => {
       )}
 
       <EnclosureConfigurator />
+      <LoadScheduleEditor value={requirementValues.load_schedule} disabled={busy}
+        onChange={value=>handleValueChange('load_schedule',value)}/>
       {suggestions&&<section aria-label="Feeder-based planning estimates" className="rounded-xl border border-blue-900 bg-blue-950/20 p-4 text-xs text-slate-300">
         <h3 className="mb-2 font-semibold">Suggestions for {effectiveValues.num_feeders} feeders</h3>
         {suggestions.estimates.estimated_max_phase_demand_a!==undefined&&<p>Estimated maximum phase demand: {suggestions.estimates.estimated_max_phase_demand_a} A · Spare feeder spaces for planning: {suggestions.estimates.spare_feeder_spaces}</p>}
@@ -147,7 +151,7 @@ export const Questionnaire: React.FC = () => {
       {!loadingQuestions && !questions.length && <p className="text-sm text-slate-400">Questionnaire unavailable. <button className="underline" onClick={()=>setQuestionAttempt(v=>v+1)}>Retry</button></p>}
       {/* Grid of Dynamic Questions */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {visibleQuestions.map((q) => {
+        {visibleQuestions.filter(q=>q.id!=='load_schedule').map((q) => {
           const val = effectiveValues[q.id];
           const choices=Array.isArray(q.options)?q.options:null;
           const invalidChoice=choices!==null&&!choices.some(option=>option===val);

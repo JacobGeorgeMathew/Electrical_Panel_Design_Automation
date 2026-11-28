@@ -1,5 +1,6 @@
 """Shared parametric preview geometry. No external manufacturer meshes required."""
 import math
+from app.geometry.transforms import local_to_enclosure, orthogonal_rotation
 
 
 def solid(key, name, xyz, dims, color, **extra):
@@ -55,13 +56,13 @@ def component_geometry(comp):
 
 
 def placed_component_geometry(comp):
+    orthogonal_rotation(comp.rotation_deg)
     parts=comp.geometry or component_geometry(comp)
     angle=math.radians(comp.rotation_deg); co,si=math.cos(angle),math.sin(angle)
     result=[]
     for p in parts:
-        q={**p}; pos=p['position']; x,y=pos['x']-comp.width/2,pos['y']-comp.height/2
-        q['position']={'x':comp.position.x+comp.width/2+x*co-y*si,
-            'y':comp.position.y+comp.height/2+x*si+y*co,'z':comp.position.z+pos['z']}
+        q={**p}; pos=p['position']
+        q['position']=dict(zip(('x','y','z'),local_to_enclosure(comp,tuple(pos[k] for k in ('x','y','z')))))
         q.update(pdm_component_id=comp.id,cem_component_id=comp.cem_component_id,category=comp.category,
             rotation_xyzw=[0,0,math.sin(angle/2),math.cos(angle/2)])
         result.append(q)
