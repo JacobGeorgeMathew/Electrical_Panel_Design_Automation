@@ -162,6 +162,11 @@ def build_validation_report(
         'Prototype heat-density screen only; not a temperature-rise or standards assessment.',
         version=pdm.validation_policy.version, actual=density,
         required=pdm.validation_policy.thermal_density_limit_w_per_l, unit='W/L', purpose='PROTOTYPE')
+    add('M08', 'THERMAL_SCREEN', pdm.enclosure_id, 'ENCLOSURE', 'UNRESOLVED',
+        'Bounded thermal estimation is unavailable: D03 method/applicability, complete load/loss ledger, '
+        'enclosure heat-transfer data and reference tolerances require qualified review. '
+        'W/L does not validate temperature rise or compliance.',
+        version='db-thermal-screen/1', applicability='UNKNOWN', evidence=('D03',))
 
     connection_ids = {connection.id for connection in cem.connections}
     for route in pdm.routes:

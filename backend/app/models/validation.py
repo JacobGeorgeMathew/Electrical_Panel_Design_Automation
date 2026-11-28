@@ -5,6 +5,7 @@ from pydantic import ConfigDict, Field, model_validator
 
 from app.models.identity import ContractModel, StableID, unique_ids
 from app.models.pdm import ValidationViolation
+from app.engineering.thermal_screen import ThermalScreen
 
 
 Status = Literal['PASS', 'FAIL', 'UNRESOLVED', 'NOT_APPLICABLE']
@@ -147,3 +148,4 @@ class ProjectValidationResponse(ContractModel):
     thermal_density_index: float
     total_heat_loss_watts: float
     aggregate: ValidationReport
+    thermal_screen: ThermalScreen

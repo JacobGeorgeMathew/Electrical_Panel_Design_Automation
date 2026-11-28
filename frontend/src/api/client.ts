@@ -49,6 +49,8 @@ export async function request<T>(path: string, options: RequestInit = {}, timeou
 
 const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
 const id = encodeURIComponent;
+export const fetchValidation = (projectId: string, signal?: AbortSignal) =>
+  request<import('../types/validation').ProjectValidationResponse>('/projects/' + id(projectId) + '/validation', {signal});
 export const previewDBEngineering = (projectId: string, data: import('../types/engineering').DBEngineeringPreviewRequest, signal?: AbortSignal) =>
   request<import('../types/engineering').DBEngineeringPreview>('/projects/' + id(projectId) + '/requirements/engineering-preview', {...json('POST', data), signal}, 90000);
 const operationPath = (projectId: string) => '/v1/projects/' + id(projectId) + '/document/operations';

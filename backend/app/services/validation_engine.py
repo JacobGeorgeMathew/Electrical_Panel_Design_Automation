@@ -9,7 +9,11 @@ from app.geometry.transforms import (component_bounds, component_footprint, loca
 
 
 class ValidationEngine:
-    """Performs 2D computational geometry clearance, boundary containment, and thermal safety checks."""
+    """Checks prototype physical constraints, including density, not thermal safety.
+
+    M08 thermal capability is assessed separately by engineering.thermal_screen.
+    These strict W/L constraints establish no temperature-rise or compliance result.
+    """
 
     def validate_pdm(self, pdm: PhysicalDesignModel, cem: CanonicalEngineeringModel = None,
                      layout_config: LayoutConfig = None) -> List[ValidationViolation]:
