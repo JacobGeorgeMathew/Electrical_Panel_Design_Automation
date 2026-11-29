@@ -9,6 +9,7 @@ from fastapi import Response
 from app.services.project_lifecycle import ProjectLifecycle
 from app.models.api import OverlayCompatibilityInput
 from app.services.project_package import PackageImportRoute
+from app.documents.bom_export import bom_csv, parts_schedule
 
 router=APIRouter(prefix='/api/projects',tags=['projects'],route_class=PackageImportRoute)
 
@@ -83,6 +84,22 @@ def create_revision(project_id:str,data:RevisionCreate,service=Depends(get_servi
 @router.get('/{project_id}/revisions/{revision_id}',response_model=DesignPackage)
 def get_revision(project_id:str,revision_id:str,service=Depends(get_service)):
     return service.load_revision(project_id,revision_id)
+
+@router.get('/{project_id}/revisions/{revision_id}/bom.csv')
+def export_bom_csv(project_id:str,revision_id:str,service=Depends(get_service)):
+    design = service.load_revision(project_id, revision_id)
+    return Response(bom_csv(design), media_type='text/csv; charset=utf-8', headers={
+        'Content-Disposition': 'attachment; filename="bom.csv"',
+        'X-Panel-Revision': design['revision_id'],
+        'X-Panel-BOM-SHA256': design['output_manifest']['outputs']['BOM']['sha256'],
+        'X-Panel-Physical-Validation': ('VIOLATIONS' if design['validation_errors']
+                                        else 'NO_RECORDED_VIOLATIONS'),
+        'X-Panel-Engineering-Approval': 'NOT_ESTABLISHED_BY_EXPORT',
+        'X-Content-Type-Options': 'nosniff'})
+
+@router.get('/{project_id}/revisions/{revision_id}/parts-schedule')
+def export_parts_schedule(project_id:str,revision_id:str,service=Depends(get_service)):
+    return parts_schedule(service.load_revision(project_id, revision_id))
 
 @router.post('/{project_id}/revisions/{revision_id}/restore',response_model=DesignPackage,status_code=201)
 def restore_revision(project_id:str,revision_id:str,data:ExpectedVersion,service=Depends(get_service)):
