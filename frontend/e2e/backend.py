@@ -100,6 +100,21 @@ def main():
             os.environ['PANEL_DATA_DIR'] = storage
             app = create_app(db, local_session=session)
 
+            @app.post('/__e2e__/artifact-projects')
+            def seed_artifacts():
+                # Existing low-level historical fixture only, never production
+                # publication permission or an engineering acceptance decision.
+                from app.models.api import ProjectCreate
+                from app.services.project_service import ProjectService
+                from tests.test_native_cad import seed_native_revision
+                from tests.test_postgres import VALUES
+                service = ProjectService(db)
+                project = service.create(ProjectCreate(name='Browser frozen outputs', requirements=VALUES))
+                first = seed_native_revision(service, project['id'], project['lock_version'], 4)
+                second = seed_native_revision(service, project['id'], first['lock_version'], 5)
+                return {'projectId': project['id'], 'first': first['revision_id'],
+                        'second': second['revision_id']}
+
             @app.post('/__e2e__/projects')
             def seed(electrical: bool = False, rotations: bool = False):
                 # Reuse the qualified operation storage fixture: stable logical

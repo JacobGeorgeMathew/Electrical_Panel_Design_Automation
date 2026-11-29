@@ -8,7 +8,7 @@ export class ApiError extends Error {
   constructor(message: string, public status = 0, public code = 'NETWORK_ERROR', public details: unknown = null) { super(message); }
 }
 
-export async function request<T>(path: string, options: RequestInit = {}, timeoutMs = 30000): Promise<T> {
+export async function request<T>(path: string, options: RequestInit = {}, timeoutMs = 30000, responseType: 'json'|'blob' = 'json'): Promise<T> {
   const controller = new AbortController();
   const abort = () => controller.abort();
   options.signal?.addEventListener('abort', abort, { once: true });
@@ -24,6 +24,7 @@ export async function request<T>(path: string, options: RequestInit = {}, timeou
     }
     const response = await fetch(base + path, { ...options, signal: controller.signal,
       credentials: 'omit', redirect: 'error', headers });
+    if (response.ok && responseType === 'blob') return await response.blob() as T;
     const data = await response.json().catch(() => null);
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) {

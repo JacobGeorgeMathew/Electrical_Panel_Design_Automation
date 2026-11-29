@@ -1,5 +1,6 @@
 import {Box,ChevronDown,FileText,GitBranch,Layers,Package,Sliders,BookOpen,Eye,EyeOff} from 'lucide-react';
 import {useProjectStore,type ViewTab} from '../../stores/projectStore';
+import {AssemblyHierarchy} from './AssemblyHierarchy';
 
 export function ProjectBrowser(){
   const {projectName,activeTab,setActiveTab,cem,pdm,selectedObjectId,selectObject,editorHiddenComponentIds,toggleComponentVisibility}=useProjectStore();
@@ -20,6 +21,7 @@ export function ProjectBrowser(){
     </div></details>
     <details open><summary><ChevronDown size={12}/><Layers size={14}/>Physical design</summary><div className="browser-branch">
       {item('layout2d','2D physical layout',Layers)}{item('threeD','3D assembly',Box)}
+      <details><summary><ChevronDown size={12}/>Assembly hierarchy</summary><AssemblyHierarchy/></details>
       <details><summary><ChevronDown size={12}/>Rails & ducts <span className="count">{(pdm?.rails.length||0)+(pdm?.ducts?.length||0)}</span></summary>
         {[...(pdm?.rails||[]),...(pdm?.ducts||[])].map(part=><button key={part.id} className={`browser-item ${selectedObjectId===part.id?'selected':''}`} onClick={()=>selectObject(part.id)}>{part.label}</button>)}
       </details>

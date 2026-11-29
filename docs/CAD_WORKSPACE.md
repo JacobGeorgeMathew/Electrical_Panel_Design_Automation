@@ -137,6 +137,45 @@ generation/export state. Generation is indeterminate because the existing synchr
 API does not publish stage progress. No synthetic percentages or engineering results
 are displayed. Exports continue to use the saved revision and existing API endpoints.
 
+The Documentation view now exposes **CAD jobs & documentation**. Export menu,
+BOM script and 3D download/job shortcuts open this same panel. Choose a saved
+revision to view its bounded PDM hierarchy, managed artifacts, CAD job states and
+frozen documentation. History selection uses the existing read-only revision
+workflow and requires local edits/recovery to be resolved. Browser hierarchy
+selection uses PDM IDs and the shared CEM/conductor normalization, so the inspector,
+SVG, React Flow and Three.js select the same engineering object. The tree groups
+devices under their saved rails and lists mechanical hardware and wire routes;
+it is not an arbitrary CAD feature editor. Objects absent from the displayed PDM
+cannot be selected. The tree is limited to 10,000 objects.
+
+Artifact rows identify owning revision, format, generator, status, hash, byte size
+and scope. READY downloads require a managed `/api/artifacts/{id}/content` URL
+for that revision, hash and size metadata, and matching received bytes. The server
+also verifies managed files. GLB remains a tessellated preview; STEP represents
+bounded exact geometry; a saved Python script requires separate native execution
+verification. Frozen PDF/SVG drawings retain their original source revision printed
+on the sheet even after restore/import; rows identify the owning revision.
+Original saved downloads remain available across generator-version drift. Missing
+outputs are shown explicitly and are never reconstructed by opening the panel.
+
+New STEP jobs require a complete frozen bundle, a verified `panel-assembly-1`
+declaration and zero saved physical violations. Preview jobs additionally require
+the current compatible revision. The backend has no general kernel capability
+endpoint: request buttons describe prerequisites, and the worker checks the pinned
+native runtime. Pending artifact states are rediscovered on reopen and polled while
+the panel is mounted. Worker and compatibility error codes remain visible; switching
+project/revision aborts reads and fences late downloads/job acknowledgements.
+No job result replaces working geometry or publishes a revision.
+
+BOM CSV, parts JSON, terminal/wiring JSON and provisional wire-cut CSV use explicit
+revision endpoints backed by verified frozen snapshots. Their names include revision
+number and UUID. These documents establish neither engineering approval nor
+manufacturing/standards certification. Provisional lengths, missing manufacturer
+data and allowance blockers remain in the schedules. STEP import is unavailable
+here: the existing backend import contract requires a catalog model identity and
+human-confirmed origin, creates a new draft catalog version and cannot replace
+project geometry. The workspace has no eligible catalog import capability context.
+
 Frontend tests cover shell navigation, selection normalization, inspector synchronization,
 measurements, dividers, responsive collapse, save shortcuts, generation state, camera
 zoom/aspect/orientation, non-replayed fullscreen, and schematic ResizeObserver cleanup.

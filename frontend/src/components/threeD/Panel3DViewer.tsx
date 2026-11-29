@@ -128,7 +128,7 @@ export const Panel3DViewer: React.FC<{embedded?:boolean}> = ({embedded=false}) =
     editorTransforms, editorHiddenComponentIds, editorMode, editorSnapEnabled, editorGridMm,
     setEditorMode, toggleEditorSnap, setEditorGridMm, document,
     toggleComponentVisibility, updateEditorTransform, commitEditorTransform,
-    undoEditorTransform, redoEditorTransform, resetEditorDraft, artifacts, refreshCadPreview, cadJobStatus, designStale,
+    undoEditorTransform, redoEditorTransform, resetEditorDraft, artifacts, setActiveTab, cadJobStatus, designStale,
     hasUnsavedChanges, currentRevisionId, cadData, viewedRevisionId,
   } = useProjectStore();
 
@@ -204,10 +204,10 @@ export const Panel3DViewer: React.FC<{embedded?:boolean}> = ({embedded=false}) =
         <button className="editor-tool" aria-pressed={showBody} onClick={()=>{setShowArtifact(false);setShowBody(v=>!v);}}>{showBody?'Hide cabinet body':'Show cabinet body'}</button>
         <button className="editor-tool disabled:opacity-40" disabled={!preview?.url || designStale || hasUnsavedChanges || hasDraftEdits}
           onClick={()=>setShowArtifact(v=>!v)}>{showArtifact?'Return to assembly editor':'View saved GLB'}</button>
-        <button className="editor-tool disabled:opacity-40" onClick={refreshCadPreview}
-          disabled={cadJobStatus==='PENDING'||designStale||hasUnsavedChanges}>Regenerate saved preview</button>
+        <button className="editor-tool disabled:opacity-40" onClick={() => setActiveTab('documentation')}
+          disabled={!currentRevisionId}>CAD jobs & documentation</button>
         <span role="status">{cadJobStatus==='PENDING'?'Generating preview…':showArtifact?'Saved revision GLB preview':preview?'Saved preview ready':'Saved preview unavailable'}</span>
-        {preview?.url && !designStale && <a className="text-blue-300 underline" href={assetUrl(preview.url)} download>Download GLB</a>}
+        {preview?.url && <button className="text-blue-300 underline" onClick={() => setActiveTab('documentation')}>Saved GLB downloads…</button>}
         {pdm.components.some(c=>c.preview_asset&&c.preview_asset.status!=='READY')&&<span className="text-amber-300">Some component assets are unavailable; showing their bounds.</span>}
       </div>
       {!embedded&&!pdm.ducts?.length&&<div className="text-xs text-amber-300">This saved revision predates the detailed enclosure and duct layout. Generate Design to create a new revision.</div>}

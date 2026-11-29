@@ -1,10 +1,9 @@
 import React from 'react';
 import { useProjectStore } from '../../stores/projectStore';
-import { fetchFreeCADScript } from '../../api/client';
 import { FileSpreadsheet, Download, Code, ExternalLink, CheckCircle } from 'lucide-react';
 
 export const BOMTable: React.FC = () => {
-  const { cem, pdm, projectId, selectObject, setActiveTab, selectedObjectId } = useProjectStore();
+  const { cem, pdm, currentRevisionId, selectObject, setActiveTab, selectedObjectId } = useProjectStore();
 
   if (!cem || !cem.components) {
     return (
@@ -13,20 +12,6 @@ export const BOMTable: React.FC = () => {
       </div>
     );
   }
-
-  const handleDownloadScript = async () => {
-    try {
-      const res = await fetchFreeCADScript(projectId);
-      const blob = new Blob([res.script], { type: 'text/plain;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `freecad_panel_${projectId}.py`;
-      a.click();
-    } catch (err) {
-      console.error(err);
-    }
-  };
 
   const components = cem.components;
   const hardware=[...(pdm?.accessories||[]).map(a=>({id:a.id,code:a.catalog_id,name:a.name,detail:`${a.width} × ${a.height} × ${a.depth} mm`})),
@@ -48,11 +33,12 @@ export const BOMTable: React.FC = () => {
         </div>
 
         <button
-          onClick={handleDownloadScript}
+          onClick={() => setActiveTab('documentation')}
+          disabled={!currentRevisionId}
           className="flex items-center space-x-2 px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-semibold text-xs rounded-xl shadow-lg shadow-emerald-500/20 transition-all"
         >
           <Code className="w-4 h-4" />
-          <span>Export FreeCAD Script</span>
+          <span>Saved FreeCAD script…</span>
         </button>
       </div>
 

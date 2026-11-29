@@ -63,6 +63,15 @@ describe('Panel3DViewer sizing', () => {
     expect(canvas.className).toContain('h-full');
   });
 
+  it('opens the shared artifact panel from the 3D CAD job shortcut', () => {
+    const refresh = vi.fn();
+    useProjectStore.setState({currentRevisionId:'R1', activeTab:'threeD', refreshCadPreview:refresh});
+    act(() => root.render(<Panel3DViewer/>));
+    act(() => Array.from(host.querySelectorAll('button')).find(b => b.textContent === 'CAD jobs & documentation')!.click());
+    expect(useProjectStore.getState().activeTab).toBe('documentation');
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
   it('reframes the camera when the measured viewport size changes', () => {
     act(() => root.render(<ResponsiveCamera width={6} height={8} depth={3} />));
     const firstPosition = threeState.camera.position.set.mock.calls[0];
