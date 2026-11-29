@@ -158,7 +158,7 @@ class DuctsInput(FrozenContract):
 
 
 class RoutesInput(PhysicalInput):
-    algorithm_version: Literal['db-routes-1'] = 'db-routes-1'
+    algorithm_version: Literal['db-routes-2'] = 'db-routes-2'
     pdm: PhysicalSnapshot
     layout: LayoutSnapshot
     # Global bundle lanes and capacity are coupled. A locked route blocks full
@@ -172,7 +172,7 @@ class RoutesInput(PhysicalInput):
 
 
 class PhysicalValidationInput(PhysicalInput):
-    algorithm_version: Literal['db-physical_validation-1'] = 'db-physical_validation-1'
+    algorithm_version: Literal['db-physical_validation-2'] = 'db-physical_validation-2'
     pdm: PhysicalSnapshot
 
 

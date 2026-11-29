@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from threading import Event, Thread
 import time
-from uuid import uuid4
+from uuid import uuid4, uuid5, NAMESPACE_URL
 
 from sqlalchemy import select, text, update
 
@@ -20,6 +20,7 @@ from app.persistence.documents import DocumentRepository, document_hash
 from app.persistence.jobs import JobRepository
 from app.persistence.repositories import PersistenceError, ProjectRepository
 from app.observability import traced, emit, correlation
+from app.services.design_errors import DesignError
 
 KIND = 'CAD_EXPORT'
 
@@ -209,10 +210,19 @@ class JobRunner:
             if signature(job['inputs'], job['artifact_intent']) != job['input_signature']:
                 raise WorkerFailure('JOB_INPUT_MISMATCH')
             data = run_bounded(export_cad, job['inputs'], budget=self.budget, cancelled=cancelled)
+            if job['inputs']['format'] == 'STEP':
+                from app.geometry.step_export import VERSION
+                file = self.assets.put(data['step'], 'step')
+                related = [dict(**self.assets.put(data['preview'], 'glb'), artifact_type='NATIVE_PREVIEW', file_format='GLB'),
+                           dict(**self.assets.put(data['verification'], 'json'), artifact_type='NATIVE_VERIFICATION', file_format='JSON')]
+                for item in related:
+                    item.update(generator_name='freecad-headless', generator_version=VERSION,
+                        source_model_kind='PDM', source_model_sha256=job['inputs']['assembly']['pdm_sha256'])
+                return self.complete(job, file, related=related)
             file = self.assets.put(data, job['inputs']['format'].lower())
             return self.complete(job, file)
         except Exception as exc:
-            code = exc.code if isinstance(exc, WorkerFailure) else 'WORKER_FAILED'
+            code = exc.code if isinstance(exc, DesignError) else 'WORKER_FAILED'
             try:
                 self.fail(job, code)
             except PersistenceError as lost:
@@ -293,9 +303,11 @@ class JobRunner:
                     generation_status='FAILED', completed_at=datetime.now(timezone.utc),
                     error={'code': code, 'message': 'Export did not complete.'}))
 
-    def complete(self, job, file):
+    def complete(self, job, file, *, related=()):
         # File integrity is checked before opening the publication transaction.
         self.assets.verified_path(file['storage_key'], file['sha256'], file['byte_size'])
+        for item in related:
+            self.assets.verified_path(item['storage_key'], item['sha256'], item['byte_size'])
         with transaction(self.db) as session:
             project = session.execute(select(m.projects).where(
                 m.projects.c.id == job['project_id']).with_for_update()).mappings().one()
@@ -306,8 +318,13 @@ class JobRunner:
             repo.heartbeat(job['id'], self.owner, job['lease_token'], lease_seconds=30)
             stored = repo.get(job['id'])
             current = DocumentRepository(session).load(project)
+            explicit_revision = (job['inputs'].get('explicit_revision') is True
+                and job['inputs'].get('format') == 'STEP'
+                and session.scalar(select(m.project_revisions.c.content_sha256).where(
+                    m.project_revisions.c.id == job['revision_id'],
+                    m.project_revisions.c.project_id == project['id'])) == job['inputs'].get('revision_sha256'))
             valid = (project['deleted_at'] is None
-                and project['current_revision_id'] == job['revision_id']
+                and (project['current_revision_id'] == job['revision_id'] or explicit_revision)
                 and current.document.document_sequence == job['base_sequence']
                 and document_hash(current.document) == job['inputs']['document_sha256']
                 and project['lock_version'] == job['inputs']['lock_version']
@@ -329,6 +346,12 @@ class JobRunner:
                     **file, generation_status='READY', completed_at=datetime.now(timezone.utc)))
             if attached.rowcount != 1:
                 raise PersistenceError('JOB_ATTACHMENT_CONFLICT', 'Export attachment changed.', 409)
+            for item in related:
+                session.execute(m.generated_artifacts.insert().values(
+                    id=uuid5(NAMESPACE_URL, str(job['id'])+':'+item['artifact_type']),
+                    project_revision_id=job['revision_id'], **item,
+                    generation_status='READY', completed_at=datetime.now(timezone.utc)))
             repo.succeed(job['id'], self.owner, job['lease_token'],
-                         result={'artifact_id': str(job['id']), 'sha256': file['sha256']})
+                         result={'artifact_id': str(job['id']), 'sha256': file['sha256'],
+                                 'related_sha256':[item['sha256'] for item in related]})
             return True

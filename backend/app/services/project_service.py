@@ -16,14 +16,14 @@ from app.persistence.documents import DocumentRepository
 from app.persistence.revision_outputs import prepare_outputs
 from app.services.requirement_engine import RequirementEngine
 from app.services.orchestrator import DesignOrchestrator
-from app.services.cad_engine import CADEngine
+from app.services.cad_engine import CADEngine, FREECAD_SCRIPT_VERSION
 from app.services.schematic_engine import SchematicEngine
 from app.services.change_propagation import ChangePropagationEngine
 from app.services.design_errors import DesignError
 from app.services.panel_assembly import assembly_bom
 from app.services.revision_reader import RevisionReader
 
-ENGINE_VERSION='db-pipeline-4'
+ENGINE_VERSION='db-pipeline-5'
 
 
 class ProjectService:
@@ -191,18 +191,30 @@ class ProjectService:
             'generator':{'name':'panelstudio-primitives','version':'3'},'input_sha256':content_hash({'requirements':values,'configuration':project['configuration']})}
         if propose:
             return project['_source_document'],reqs,result,manifest
-        files=self.generate_files(result)
+        revision_id=uuid4()
+        files=self.generate_files(result,revision_id=str(revision_id))
         outputs=prepare_outputs(project,reqs,values,result,manifest,files,
-            project['_source_document'],self.assets,project['lock_version'])
+            project['_source_document'],self.assets,project['lock_version'],revision_id=revision_id)
         with self.db.sessions.begin() as s:
             saved=write_revision(s,project,template,reqs,values,result,manifest,files,project['lock_version'],outputs=outputs)
         return self.load_revision(project['id'],saved['revision_id'])
 
-    def generate_files(self,result):
+    def generate_files(self,result,*,revision_id=None):
         preview=self.assets.put(primitive_glb(result['cad']['primitives'],generator_version='3'),'glb')
         script=self.assets.put(CADEngine().export_freecad_script(PhysicalDesignModel(**result['pdm'])).encode('utf-8'),'py')
-        return [{**preview,'artifact_type':'CAD_PREVIEW','file_format':'GLB','generator_name':'panelstudio-primitives','generator_version':'3'},
-                {**script,'artifact_type':'FREECAD_SCRIPT','file_format':'PY','generator_name':'existing-freecad-script','generator_version':ENGINE_VERSION}]
+        files=[{**preview,'artifact_type':'CAD_PREVIEW','file_format':'GLB','generator_name':'panelstudio-primitives','generator_version':'3'},
+                {**script,'artifact_type':'FREECAD_SCRIPT','file_format':'PY','generator_name':'existing-freecad-script','generator_version':FREECAD_SCRIPT_VERSION}]
+        if revision_id is not None:
+            from app.geometry.panel_features import panel_assembly
+            from app.persistence.assets import canonical_json
+            pdm=PhysicalDesignModel(**result['pdm'])
+            assembly=panel_assembly(result['pdm'],revision_id,model_versions={c.id:c.cad_model_version_id for c in pdm.components})
+            if assembly.pdm_sha256!=content_hash(result['pdm']):
+                raise PersistenceError('CAD_INPUT_HASH_MISMATCH','Exact geometry inputs differ from the saved PDM.',409)
+            declaration=self.assets.put(canonical_json(assembly.model_dump(mode='json')),'json')
+            files.append({**declaration,'artifact_type':'CAD_ASSEMBLY','file_format':'JSON',
+                'generator_name':'panel-assembly','generator_version':'panel-assembly-1'})
+        return files
 
     def load_revision(self,key,revision_id=None):
         return RevisionReader(self.db,self.assets,ENGINE_VERSION).read(key,revision_id)
@@ -242,8 +254,11 @@ class ProjectService:
         if compatibility_conversion:
             manifest.update(engine_version=ENGINE_VERSION,generator={'name':'panelstudio-primitives','version':'3'},
                 compatibility_converted_from_revision_id=revision_id)
-            files=self.generate_files(result)
-        outputs=prepare_outputs(project,reqs,values,result,manifest,files,source,self.assets,expected_version)
+            new_revision_id=uuid4()
+            files=self.generate_files(result,revision_id=str(new_revision_id))
+        else:
+            new_revision_id=None
+        outputs=prepare_outputs(project,reqs,values,result,manifest,files,source,self.assets,expected_version,revision_id=new_revision_id)
         with self.db.sessions.begin() as s:
             saved=write_revision(s,project,template,reqs,values,result,manifest,files,expected_version,outputs=outputs)
         return self.load_revision(key,saved['revision_id'])
@@ -260,9 +275,11 @@ class ProjectService:
                 .where(m.project_revisions.c.project_id==project['id']).order_by(m.generated_artifacts.c.created_at.desc())).mappings()
             return [catalog.asset_dto(a,True) for a in rows]
 
-    def queue_artifact(self,key,file_format,expected_version):
+    def queue_artifact(self,key,file_format,expected_version,revision_id=None):
         file_format='PY' if file_format=='FREECAD_SCRIPT' else file_format
-        result=self.load_revision(key)
+        result=self.load_revision(key,revision_id)
+        if file_format=='STEP':
+            return self.queue_native_artifact(key,result,expected_version)
         if result['manifest'].get('generator')!={'name':'panelstudio-primitives','version':'3'} or result['manifest'].get('engine_version')!=ENGINE_VERSION:
             raise PersistenceError('GENERATOR_VERSION_UNAVAILABLE','This saved revision requires a different CAD generator version.',409)
         if result['is_stale'] or result['lock_version']!=expected_version:
@@ -270,6 +287,11 @@ class ProjectService:
         if self.executor is None: raise PersistenceError('GENERATOR_UNAVAILABLE','CAD worker is unavailable.',503)
         if file_format not in {'GLB','PY'}:
             raise PersistenceError('INVALID_JOB_INPUT','Unsupported export format.')
+        if file_format == 'PY' and not any(
+                a['artifact_type'] == 'FREECAD_SCRIPT' and a['generator_version'] == FREECAD_SCRIPT_VERSION
+                for a in (result['output_manifest'] or {}).get('artifacts', [])):
+            raise PersistenceError('GENERATOR_VERSION_UNAVAILABLE',
+                'This revision requires another script generator. Download its saved script.',409)
         from app.jobs.runner import KIND, signature
         from app.persistence.jobs import JobRepository
         from app.persistence.documents import document_hash
@@ -279,8 +301,9 @@ class ProjectService:
             if str(project['current_revision_id'])!=result['revision_id']:
                 raise PersistenceError('REVISION_CONFLICT','Current revision changed.',409)
             inputs=dict(cad=result['cad'],pdm=result['pdm'],format=file_format,
+                script_generator_version=FREECAD_SCRIPT_VERSION,
                 document_sha256=document_hash(source.document),lock_version=expected_version)
-            intent=dict(format=file_format,generator_version='3' if file_format=='GLB' else ENGINE_VERSION)
+            intent=dict(format=file_format,generator_version='3' if file_format=='GLB' else FREECAD_SCRIPT_VERSION)
             digest=signature(inputs,intent)
             job=JobRepository(s).enqueue(execution_key='cad:'+str(project['id'])+':'+digest,
                 project_id=project['id'],document_id=source.document.document_id,
@@ -288,7 +311,63 @@ class ProjectService:
                 input_signature=digest,inputs=inputs,artifact_intent=intent,revision_id=result['revision_id'])
             from sqlalchemy.dialects.postgresql import insert as pg_insert
             s.execute(pg_insert(m.generated_artifacts).values(id=job['id'],project_revision_id=identifier(result['revision_id']),artifact_type='CAD_PREVIEW' if file_format=='GLB' else 'FREECAD_SCRIPT',
-                file_format='GLB' if file_format=='GLB' else 'PY',generator_name='panelstudio-primitives' if file_format=='GLB' else 'existing-freecad-script',generator_version='3' if file_format=='GLB' else ENGINE_VERSION,
+                file_format='GLB' if file_format=='GLB' else 'PY',generator_name='panelstudio-primitives' if file_format=='GLB' else 'existing-freecad-script',generator_version='3' if file_format=='GLB' else FREECAD_SCRIPT_VERSION,
                 source_model_kind='PDM',source_model_sha256=content_hash(result['pdm']),generation_status='PENDING').on_conflict_do_nothing(index_elements=[m.generated_artifacts.c.id]))
         status={'QUEUED':'PENDING','RUNNING':'PENDING','SUCCEEDED':'READY'}.get(job['state'],'FAILED')
         return {'id':str(job['id']),'status':status,'project_revision_id':result['revision_id']}
+
+    def queue_native_artifact(self,key,result,expected_version):
+        from app.models.cad_document import AssemblyInput
+        from app.geometry.step_export import VERSION
+        from app.jobs.runner import KIND, signature
+        from app.persistence.jobs import JobRepository
+        from app.persistence.documents import document_hash
+        if self.executor is None:
+            raise PersistenceError('GENERATOR_UNAVAILABLE','CAD worker is unavailable.',503)
+        reference=next((a for a in (result['output_manifest'] or {}).get('artifacts',[])
+            if a['artifact_type']=='CAD_ASSEMBLY' and a['generator_version']=='panel-assembly-1'),None)
+        if reference is None:
+            raise PersistenceError('GENERATOR_VERSION_UNAVAILABLE',
+                'This revision has no saved exact assembly input. Its original saved exports remain available.',409)
+        path=self.assets.verified_path(reference['storage_key'],reference['sha256'],reference['byte_size'])
+        try:
+            assembly=AssemblyInput.model_validate_json(path.read_bytes())
+        except ValueError:
+            raise PersistenceError('GENERATOR_VERSION_UNAVAILABLE','Saved native geometry requires another adapter.',409) from None
+        # Complete restoration/duplication rebinds the revision identity while
+        # preserving original immutable assembly bytes and the pinned geometry.
+        original_pdm=None
+        if assembly.pdm_sha256!=content_hash(result['pdm']):
+            with self.db.sessions() as session:
+                saved=session.execute(select(m.revision_output_snapshots).where(
+                    m.revision_output_snapshots.c.project_revision_id==identifier(result['revision_id']),
+                    m.revision_output_snapshots.c.output_kind=='DOCUMENT')).mappings().one()
+            if content_hash(saved['snapshot'])!=result['output_manifest']['outputs']['DOCUMENT']['sha256']:
+                raise PersistenceError('REVISION_OUTPUT_INTEGRITY','Saved publication source is corrupt.',409)
+            portable=saved['snapshot'].get('portable_source')
+            for _ in range(16):
+                if not isinstance(portable,dict):break
+                candidate=portable.get('pdm')
+                if candidate and content_hash(candidate)==assembly.pdm_sha256:
+                    original_pdm=candidate
+                    break
+                portable=portable.get('outputs',{}).get('DOCUMENT',{}).get('snapshot',{}).get('portable_source')
+        from app.geometry.step_export import rebind_assembly
+        assembly=rebind_assembly(assembly,result['pdm'],result['revision_id'],original_pdm)
+        with self.db.sessions.begin() as session:
+            project=ProjectRepository(session).check_version(key,expected_version)
+            source=DocumentRepository(session).load(project)
+            inputs=dict(format='STEP',assembly=assembly.model_dump(mode='json'),
+                assembly_sha256=reference['sha256'],revision_sha256=result['snapshot_sha256'],
+                explicit_revision=True,document_sha256=document_hash(source.document),lock_version=expected_version)
+            intent=dict(format='STEP',generator_version=VERSION,kernel=assembly.kernel.model_dump())
+            digest=signature(inputs,intent)
+            job=JobRepository(session).enqueue(execution_key='native-cad:'+str(project['id'])+':'+digest,
+                project_id=project['id'],document_id=source.document.document_id,base_sequence=source.document.document_sequence,
+                kind=KIND,input_signature=digest,inputs=inputs,artifact_intent=intent,revision_id=result['revision_id'])
+            from sqlalchemy.dialects.postgresql import insert as pg_insert
+            session.execute(pg_insert(m.generated_artifacts).values(id=job['id'],project_revision_id=identifier(result['revision_id']),
+                artifact_type='NATIVE_STEP',file_format='STEP',generator_name='freecad-headless',generator_version=VERSION,
+                source_model_kind='PDM',source_model_sha256=assembly.pdm_sha256,generation_status='PENDING').on_conflict_do_nothing(index_elements=[m.generated_artifacts.c.id]))
+        status={'QUEUED':'PENDING','RUNNING':'PENDING','SUCCEEDED':'READY'}.get(job['state'],'FAILED')
+        return dict(id=str(job['id']),status=status,project_revision_id=result['revision_id'])

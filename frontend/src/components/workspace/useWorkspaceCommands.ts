@@ -2,7 +2,7 @@ import {useProjectStore} from '../../stores/projectStore';
 import {useWorkspaceStore,type WorkspaceTool} from '../../stores/workspaceStore';
 import {useDocumentStore} from '../../stores/documentStore';
 import {useCommandStore} from '../../stores/commandStore';
-import {assetUrl,exportProject,fetchFreeCADScript} from '../../api/client';
+import {assetUrl,exportProject,fetchFreeCADScript,startCadJob,fetchCadJob} from '../../api/client';
 import {useJobStore, jobActive} from '../../stores/jobStore';
 import {recomputeAvailability} from '../../stores/documentStore';
 
@@ -24,6 +24,30 @@ export function useWorkspaceCommands(openDialog:(dialog:'project'|'help')=>void)
   const reportError=(error:unknown)=>{state.setError(error instanceof Error?error.message:String(error));ui.setBottomTab('output');};
   const run=async(action:()=>Promise<unknown>)=>{try{await action();}catch(error){reportError(error);}};
   const preview=state.artifacts.find(a=>a.file_format==='GLB'&&a.status==='READY');
+  const nativeExport=async()=>{
+    const projectId=state.projectId, revisionId=state.viewedRevisionId||state.currentRevisionId;
+    useProjectStore.setState({cadJobStatus:'PENDING'});
+    try{
+      const job=await startCadJob(projectId,state.lockVersion,'STEP',revisionId||undefined);
+      for(let attempt=0;attempt<480;attempt++){
+        const status=await fetchCadJob(projectId,job.id);
+        const current=useProjectStore.getState();
+        if(current.projectId!==projectId||(current.viewedRevisionId||current.currentRevisionId)!==revisionId)return;
+        if(status.status==='READY'&&status.url){
+          useProjectStore.setState(current=>({cadJobStatus:'READY',artifacts:[status,...current.artifacts.filter(a=>a.id!==status.id)]}));
+          const anchor=document.createElement('a');anchor.href=assetUrl(status.url);
+          anchor.download=`panel-${revisionId}.step`;anchor.click();return;
+        }
+        if(status.status!=='PENDING')throw new Error(status.error?.code==='NATIVE_SWEEP_UNSUPPORTED'?
+          'This saved revision contains wire bends outside supported STEP geometry.':status.error?.message||'Native STEP export failed.');
+        await new Promise(resolve=>setTimeout(resolve,250));
+      }
+      throw new Error('STEP export is still running. Check saved artifacts for its result.');
+    }catch(error){
+      if(useProjectStore.getState().projectId===projectId)useProjectStore.setState({cadJobStatus:'FAILED'});
+      throw error;
+    }
+  };
   const commands={
     recompute:{label:'Recompute saved document',explanation:recompute.reason,run:()=>{ui.setBottomTab('output');void jobs.submit();},
       disabled:busy||!!command.proposal||recompute.unavailable||!!jobs.pending[state.projectId]||jobActive(jobs.jobs[state.projectId])||
@@ -63,6 +87,9 @@ export function useWorkspaceCommands(openDialog:(dialog:'project'|'help')=>void)
     exportProject:{label:'Project package (saved)…',run:()=>void run(async()=>downloadFile(new Blob([JSON.stringify(await exportProject(state.projectId))],{type:'application/json'}),`panel-project-${state.projectId}.json`)),disabled:busy},
     exportGLB:{label:'Saved assembly · GLB',run:()=>{if(preview?.url){const a=document.createElement('a');a.href=assetUrl(preview.url);a.download='panel-assembly.glb';a.click();}},disabled:!preview?.url||state.designStale||state.hasUnsavedChanges},
     exportCAD:{label:'FreeCAD script…',run:()=>void run(async()=>{const result=await fetchFreeCADScript(state.projectId);downloadFile(new Blob([result.script],{type:'text/x-python'}),`panel-${state.projectId}.py`);}),disabled:docState.readOnly||docState.unsupported||!state.pdm||state.designStale||state.hasUnsavedChanges},
+    exportSTEP:{label:'Saved revision · STEP…',run:()=>void run(nativeExport),
+      disabled:state.isLoadingProject||state.isSaving||state.cadJobStatus==='PENDING'||state.hasUnsavedChanges||
+        !state.artifacts.some(a=>a.type==='CAD_ASSEMBLY'&&a.status==='READY')},
     help:{label:'Workspace help & shortcuts',run:()=>openDialog('help'),disabled:false},
     documentation:{label:'Project documentation',run:()=>state.setActiveTab('documentation'),disabled:false},
   };

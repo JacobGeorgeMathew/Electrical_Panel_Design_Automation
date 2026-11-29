@@ -64,8 +64,14 @@ def build_wire_geometry(route,pdm):
     bend_radius=route.minimum_bend_radius_mm
     if route.routing_algorithm=='duct-Manhattan-A*/data-v1':
         if bend_radius is None:raise ValueError('Reviewed routing requires a declared minimum bend radius.')
+    if bend_radius is not None:
         bend_radius=max(bend_radius,route.wire_diameter_mm/2+.03)
     centerline,radii=circular_centerline(original,bend_radius)
+    # A fillet with no positive inner tube radius cannot form a valid solid.
+    # This is geometric feasibility, not an invented manufacturer bend limit.
+    floor=route.wire_diameter_mm/2+.03
+    if any(radius<floor-1e-7 for radius in radii):
+        raise ValueError('Wire bend cannot retain a positive inner sweep radius.')
     # Validate a swept envelope in 3D, including sampled-arc error (< 0.02 mm here).
     radius=max(route.wire_diameter_mm/2,pdm.validation_policy.wire_clearance_mm)+.03
     for a,b in zip(centerline,centerline[1:]):

@@ -27,7 +27,7 @@ def artifacts(project_id:str,service=Depends(get_service)):
 
 @router.post('/cad-generation',status_code=202)
 def queue_generation(project_id:str,data:CadJobInput,service=Depends(get_service)):
-    return service.queue_artifact(project_id,data.file_format,data.expected_version)
+    return service.queue_artifact(project_id,data.file_format,data.expected_version,data.revision_id)
 
 @router.get('/cad-generation/{job_id}',response_model=ArtifactView)
 def generation_status(project_id:str,job_id:str,service=Depends(get_service),session=Depends(get_session)):

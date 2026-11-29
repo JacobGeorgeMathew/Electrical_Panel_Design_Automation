@@ -127,8 +127,8 @@ export const fetchCatalogComponent = (key: string, signal?: AbortSignal) => requ
 export const fetchAccessories = (key: string, signal?: AbortSignal) => request<CatalogComponent[]>('/components/' + id(key) + '/accessories', { signal });
 export const fetchCatalogFilters = () => request<{ categories: string[]; manufacturers: { id: string; name: string }[] }>('/catalog/filters');
 export const fetchEnclosures = () => request<Enclosure[]>('/enclosures');
-export const startCadJob = (projectId: string, version: number) =>
-  request<{ id: string; status: string; project_revision_id: string }>('/projects/' + id(projectId) + '/cad-generation', json('POST', { expected_version: version, file_format: 'GLB' }));
+export const startCadJob = (projectId: string, version: number, fileFormat: 'GLB'|'FREECAD_SCRIPT'|'STEP' = 'GLB', revisionId?: string) =>
+  request<{ id: string; status: string; project_revision_id: string }>('/projects/' + id(projectId) + '/cad-generation', json('POST', { expected_version: version, file_format: fileFormat, revision_id: revisionId }));
 export const fetchCadJob = (projectId: string, jobId: string) => request<Artifact>('/projects/' + id(projectId) + '/cad-generation/' + id(jobId));
 
 export const markProjectOpened=(projectId:string)=>request<ProjectRecord>('/projects/'+id(projectId)+'/open',json('POST',{}));

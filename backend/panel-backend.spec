@@ -6,7 +6,7 @@ a = Analysis(
     ['desktop_main.py'],
     pathex=[],
     binaries=[],
-    datas=[],
+    datas=[('app/geometry/native_entry.py', 'app/geometry')],
     hiddenimports=collect_submodules('psycopg') + ['psycopg_binary', 'sqlalchemy.dialects.postgresql.psycopg'],
     hookspath=[],
     hooksconfig={},

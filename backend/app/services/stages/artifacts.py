@@ -7,7 +7,7 @@ flags. Native FreeCAD/STEP execution remains separate from script generation.
 from typing import Any, Literal
 
 from app.models.identity import StableID
-from app.services.cad_engine import CADEngine
+from app.services.cad_engine import CADEngine, FREECAD_SCRIPT_VERSION
 from app.services.panel_assembly import assembly_bom
 from app.services.stages.contracts import FrozenContract
 from app.services.stages.electrical import Snapshot
@@ -32,6 +32,7 @@ class CADInput(PhysicalInput):
     generator_version: StableID
     model_versions: Snapshot[dict[str, str]]
     include_freecad_script: bool = False
+    script_generator_version: Literal[FREECAD_SCRIPT_VERSION] = FREECAD_SCRIPT_VERSION
 
 
 class CADOutput(FrozenContract):

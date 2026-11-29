@@ -125,11 +125,16 @@ def run_bounded(call, *args, budget=None, cancelled=lambda: False):
 def export_cad(inputs):
     from app.persistence.assets import primitive_glb
     from app.models.pdm import PhysicalDesignModel
-    from app.services.cad_engine import CADEngine
+    from app.services.cad_engine import CADEngine, FREECAD_SCRIPT_VERSION
     if inputs['format'] == 'GLB':
         return primitive_glb(inputs['cad']['primitives'], generator_version='3')
     if inputs['format'] == 'PY':
+        if inputs.get('script_generator_version') != FREECAD_SCRIPT_VERSION:
+            raise WorkerFailure('GENERATOR_VERSION_UNAVAILABLE')
         return CADEngine().export_freecad_script(PhysicalDesignModel(**inputs['pdm'])).encode()
+    if inputs['format'] == 'STEP':
+        from app.geometry.step_export import export_assembly_bounded_input
+        return export_assembly_bounded_input(inputs['assembly'])
     raise WorkerFailure('INVALID_JOB_INPUT')
 
 

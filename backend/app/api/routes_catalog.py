@@ -1,5 +1,6 @@
 from typing import Literal
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy import select
 from app.api.dependencies import get_service,get_session
 from app.persistence.repositories import CatalogRepository,PersistenceError,serial
@@ -65,6 +66,27 @@ def electrical_templates(archetype_id:str,version_id:str|None=None,session=Depen
     catalog=CatalogRepository(session,service.assets)
     template=catalog.template(archetype_id,version_id)
     return catalog.electrical_templates(template['archetype_version_id'])
+
+
+@router.post('/catalog/cad-models/{model_id}/step', status_code=201)
+async def import_step_model(model_id:str, request:Request,
+                            origin_x:float=Query(...), origin_y:float=Query(...), origin_z:float=Query(...),
+                            alignment_confirmed:bool=Query(False), service=Depends(get_service)):
+    from app.geometry.step_import import ImportAlignment, import_catalog_step, MAX_STEP_BYTES
+    from app.jobs.worker import WorkerFailure
+    if not alignment_confirmed:
+        raise PersistenceError('STEP_ALIGNMENT_REQUIRED', 'Confirm the vendor origin before importing STEP.')
+    try:
+        alignment = ImportAlignment(origin_mm=(origin_x, origin_y, origin_z),
+                                    alignment_confirmed=True, origin_basis='human-confirmed')
+    except ValueError:
+        raise PersistenceError('STEP_ALIGNMENT_INVALID', 'Origin must be finite enclosure millimetres.') from None
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data)+len(chunk) > MAX_STEP_BYTES:
+            raise WorkerFailure('STEP_FILE_LIMIT')
+        data.extend(chunk)
+    return await run_in_threadpool(import_catalog_step, service.db, service.assets, model_id, bytes(data), alignment)
 
 @router.get('/rules')
 def rules(session=Depends(get_session),service=Depends(get_service)):

@@ -2,6 +2,8 @@
 from app.models.pdm import PhysicalDesignModel
 from app.services.panel_geometry import assembly_geometry, placed_component_geometry
 
+FREECAD_SCRIPT_VERSION = 'db-pipeline-5-pivot-2'
+
 
 class CADEngine:
     def generate_parametric_geometry(self, pdm: PhysicalDesignModel):
@@ -40,7 +42,7 @@ class CADEngine:
                     'spine = Part.Wire(Part.makePolygon(points).Edges)',
                     'direction = points[1] - points[0]',
                     f"profile = Part.Wire([Part.makeCircle({p['radius']}, points[0], direction)])",
-                    'shape = spine.makePipeShell([profile], True, False, 2)',
+                    'shape = spine.makePipeShell([profile], True, False, 1)',
                     "if shape.isNull() or not shape.isValid(): raise RuntimeError('Wire sweep failed validation')"]
             else:
                 pos=p['position']
@@ -50,7 +52,14 @@ class CADEngine:
                 else:
                     script += [f"shape = Part.makeCylinder({p['radius']},{p['height']})",f"shape.translate(App.Vector(0,0,{-p['height']/2}))"]
                 if p.get('rotation_xyzw'):
-                    q=p['rotation_xyzw'];script.append(f'shape.Placement.Rotation = App.Rotation({q[0]},{q[1]},{q[2]},{q[3]})')
+                    # Left-compose rotation so it rotates the centring translation
+                    # too: world = centre + R * (local - half_dimensions).
+                    q=p['rotation_xyzw']
+                    if q == [0, 0, 0, 1]:
+                        # Preserve byte-identical output for the unchanged case.
+                        script.append(f'shape.Placement.Rotation = App.Rotation({q[0]},{q[1]},{q[2]},{q[3]})')
+                    else:
+                        script.append(f'shape.Placement = App.Placement(App.Vector(0,0,0), App.Rotation({q[0]},{q[1]},{q[2]},{q[3]})).multiply(shape.Placement)')
                 script.append(f"shape.translate(App.Vector({pos['x']},{pos['y']},{pos['z']}))")
             script.append(f"doc.addObject('Part::Feature', '{name}').Shape = shape")
         script += ['doc.recompute()',"Part.export(doc.Objects, 'panel_model.step')"]

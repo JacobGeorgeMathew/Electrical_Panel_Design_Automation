@@ -226,7 +226,7 @@ def result(stage, output, *paths):
 
 
 def stage(stage_id, inputs, outputs, prerequisites=(), obligations=('stable_identity',)):
-    version = 3 if stage_id == 'calculations' else 2 if stage_id == 'requirements' else 1
+    version = 3 if stage_id == 'calculations' else 2 if stage_id in {'requirements','routes','physical_validation'} else 1
     return StageContract(id=stage_id, algorithm_version=f'db-{stage_id}-{version}',
         inputs=(*inputs, source('algorithm', f'algorithms.{stage_id}'),
                 source('engine', 'pins.engine_version')),

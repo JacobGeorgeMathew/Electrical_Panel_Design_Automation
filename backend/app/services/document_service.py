@@ -23,10 +23,11 @@ class DocumentService:
 
     @staticmethod
     def empty_document(project, template):
+        from app.services.project_service import ENGINE_VERSION
         requirements = RequirementSet(project_id=str(project['id']), archetype='DB')
         # Input-only document: these pins identify its known input contract, not
         # a claim that downstream engineering/catalog outputs have been computed.
-        pins = PinnedVersions(engine_version='db-pipeline-4',
+        pins = PinnedVersions(engine_version=ENGINE_VERSION,
             generator={'name': 'panelstudio-primitives', 'version': '3'},
             catalog_manifest_sha256=content_hash({'archetype_version_id': template['archetype_version_id']}),
             catalog_versions={'archetype': template['archetype_version_id']},

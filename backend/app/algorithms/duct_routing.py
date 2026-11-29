@@ -99,6 +99,37 @@ class DuctRouter(JPSThetaStarRouter):
                 try:points=self._orthogonalize(points,layout.components,sc,tc,enclosure_w,enclosure_h,enclosure_d)
                 except ValueError as exc:raise RoutePlanningError(conn.id,net.id,str(exc)) from exc
                 points=self._finalize(points)
+                diameter=6.0 if net.id.startswith('NET-MAIN') else 3.0
+                if conn.wire_class in {'PE','NEUTRAL'}: diameter=4.0
+                diameter=plan['dimensions'][conn.id][0] if plan else conn.insulation_diameter_mm or diameter
+                if plan is None:
+                    from types import SimpleNamespace
+                    from app.services.wire_geometry import build_wire_geometry
+                    required=max(conn.minimum_bend_radius_mm or 0,diameter/2+.03)
+                    # Final independent tube/enclosure/duct checks are also used
+                    # while choosing a local transition, never suppressed later.
+                    proxy=SimpleNamespace(components=layout.components,ducts=ducts,
+                        enclosure_width=enclosure_w,enclosure_height=enclosure_h,enclosure_depth=enclosure_d,
+                        validation_policy=SimpleNamespace(wire_clearance_mm=self.cfg.wire_clearance))
+                    def geometry_fits(candidate):
+                        inside_candidate=[i for i,p in enumerate(candidate) if trough.buffer(-3).covers(Point(*p[:2]))
+                            and any(d.z+d.wall_mm<=p[2]<=d.z+d.depth-d.wall_mm for d in ducts)]
+                        if not inside_candidate:return False
+                        trial=WireRoute(id='ROUTE-'+conn.id,net_id=net.id,net_name=net.name,
+                            from_component=conn.from_component,from_terminal=conn.from_terminal,
+                            to_component=conn.to_component,to_terminal=conn.to_terminal,wire_class=conn.wire_class,
+                            waypoints=[Waypoint3D(x=p[0],y=p[1],z=p[2]) for p in candidate],
+                            length_mm=self._path_length(candidate),bend_count=self._count_bends(candidate),
+                            wire_diameter_mm=diameter,minimum_bend_radius_mm=conn.minimum_bend_radius_mm,
+                            duct_entry_index=inside_candidate[0],duct_exit_index=inside_candidate[-1])
+                        try:build_wire_geometry(trial,proxy)
+                        except ValueError:return False
+                        return True
+                    try:
+                        points=self._fit_transition_bends(points,required,
+                            lambda candidate:self._route_is_clear(candidate,layout.components,sc,tc,enclosure_w,enclosure_h,enclosure_d),
+                            geometry_fits)
+                    except ValueError as exc:raise RoutePlanningError(conn.id,net.id,str(exc)) from exc
                 inside=[i for i,p in enumerate(points) if trough.buffer(-3).covers(Point(p[0],p[1])) and any(d.z+d.wall_mm<=p[2]<=d.z+d.depth-d.wall_mm for d in ducts)]
                 if not inside:raise RoutePlanningError(conn.id,net.id,'No retained trunk lies in a wiring duct.')
                 entry,exit=inside[0],inside[-1]
@@ -108,10 +139,7 @@ class DuctRouter(JPSThetaStarRouter):
                 used=[d.id for d in ducts if (trunk_line.intersects(box(d.x,d.y,d.x+d.width,d.y+d.height)) if trunk_line else
                     d.x<=trunk[0][0]<=d.x+d.width and d.y<=trunk[0][1]<=d.y+d.height)]
                 # Insulation outside diameter is an explicit generic estimate, not ampacity sizing.
-                diameter=6.0 if net.id.startswith('NET-MAIN') else 3.0
-                if conn.wire_class in {'PE','NEUTRAL'}: diameter=4.0
                 dimension_source='catalog' if plan else 'declared-unverified' if conn.insulation_diameter_mm else 'generic-preview-estimate'
-                diameter=plan['dimensions'][conn.id][0] if plan else conn.insulation_diameter_mm or diameter
                 phase=re.search(r'L([123])',conn.from_terminal+' '+conn.to_terminal+' '+net.id)
                 color=('#A6653E','#303844','#88939C')[int(phase.group(1))-1] if phase and conn.wire_class=='POWER' else self._wire_color(conn.wire_class)
                 route=WireRoute(id='ROUTE-'+conn.id,net_id=net.id,net_name=net.name,
@@ -120,8 +148,13 @@ class DuctRouter(JPSThetaStarRouter):
                     length_mm=round(self._path_length(points),1),bend_count=self._count_bends(points),color_hex=color,
                     duct_ids=used,duct_entry_index=entry,duct_exit_index=exit,wire_diameter_mm=diameter,
                     conductor_id=conn.id,dimension_source=dimension_source,minimum_bend_radius_mm=conn.minimum_bend_radius_mm,
-                    routing_algorithm='duct-Manhattan-A*',status='PASS',
+                    routing_algorithm='duct-Manhattan-A*/geometry-v2',status='PASS',
                     routing_config={'grid_mm':self.grid_size,'bend_penalty':2,'lane_lateral_mm':lateral,'lane_z_mm':level})
+                if plan is None:
+                    route.routing_config['transition_method']='bend-aware-coordinate-bands-v2'
+                    route.routing_config['requested_lane_lateral_mm']=route.routing_config.pop('lane_lateral_mm')
+                    route.routing_config['requested_lane_z_mm']=route.routing_config.pop('lane_z_mm')
+                    route.routing_config['trunk_levels_mm']=sorted({p[2] for p in points[entry:exit+1]})
                 if plan or any(c.mounting_constraint is not None or c.rotation_deg!=0 for c in layout.components):
                     # Quantize search points, never a reviewed/local terminal
                     # anchor: its exact transform is shared with PDM and CAD.
@@ -219,3 +252,43 @@ class DuctRouter(JPSThetaStarRouter):
                     points=candidate;index+=len(bridge);break
             else:raise ValueError('No obstacle-clear orthogonal terminal approach fits the routing grid.')
         return points
+
+    def _fit_transition_bends(self,points,radius,clear,geometry_fits):
+        """Bounded local repair of coordinate bands; terminal anchors stay exact.
+
+        Shift a floating coordinate shared by contiguous orthogonal segments.
+        This lengthens short depth/lateral transitions without adding a free-air
+        trunk or changing the Manhattan graph. Every candidate retains obstacle
+        checks; only a fully validated swept/duct envelope can be returned.
+        """
+        minimum=(math.ceil(radius/.45*1000)+1)/1000
+        def short(path):
+            if len(path)<3:return []
+            return [(i,next(k for k in range(3) if abs(a[k]-b[k])>1e-7),math.dist(a,b))
+                for i,(a,b) in enumerate(zip(path,path[1:])) if math.dist(a,b)<minimum-1e-7]
+        def score(path):
+            failures=short(path)
+            return (len(failures),sum(minimum-d for _,_,d in failures),self._path_length(path))
+        initial=tuple(tuple(p) for p in points)
+        queue=[(score(initial),0,initial)];seen={initial};counter=0
+        for _ in range(256):
+            if not queue:break
+            _,_,path=heapq.heappop(queue)
+            failures=short(path)
+            if not failures and geometry_fits(path):return list(path)
+            for index,axis,distance in failures:
+                direction=1 if path[index+1][axis]>path[index][axis] else -1
+                for vertex,sign in ((index,-direction),(index+1,direction)):
+                    lo=hi=vertex
+                    while lo>0 and abs(path[lo-1][axis]-path[vertex][axis])<1e-7:lo-=1
+                    while hi<len(path)-1 and abs(path[hi+1][axis]-path[vertex][axis])<1e-7:hi+=1
+                    if lo==0 or hi==len(path)-1:continue
+                    for movement in (minimum-distance,minimum-distance+self.grid_size,minimum-distance+2*self.grid_size):
+                        candidate=[list(p) for p in path]
+                        for j in range(lo,hi+1):candidate[j][axis]=round(candidate[j][axis]+sign*movement,3)
+                        candidate=tuple(tuple(p) for p in self._finalize(candidate))
+                        if candidate in seen:continue
+                        seen.add(candidate)
+                        if len(candidate)<2 or not clear(candidate):continue
+                        counter+=1;heapq.heappush(queue,(score(candidate),counter,candidate))
+        raise ValueError('No obstacle-clear bend-feasible terminal/lane transition fits the wiring ducts.')

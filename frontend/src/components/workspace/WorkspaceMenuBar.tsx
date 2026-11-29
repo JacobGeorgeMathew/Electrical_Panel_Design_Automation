@@ -6,7 +6,7 @@ const menus:Record<string,(keyof WorkspaceCommands)[]>={
   File:['newProject','openProject','projects','save','close','history','exportProject'],Edit:['undo','redo','deselect','reset'],
   View:['browser','inspector','bottom','fit','fullscreen','layout'],Design:['requirements','generate','catalog'],
   Tools:['select','move','rotate','measure','snap'],Validate:['validateRequirements','validate','report'],
-  Export:['exportGLB','exportCAD','exportProject'],Help:['help','documentation'],
+  Export:['exportGLB','exportCAD','exportSTEP','exportProject'],Help:['help','documentation'],
 };
 export function WorkspaceMenuBar({commands}:{commands:WorkspaceCommands}){
   const [active,setActive]=useState<string|null>(null),host=useRef<HTMLDivElement>(null);

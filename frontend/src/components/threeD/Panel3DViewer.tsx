@@ -136,7 +136,8 @@ export const Panel3DViewer: React.FC<{embedded?:boolean}> = ({embedded=false}) =
   const [doorOpen,setDoorOpen] = useState(true);
   const [showCovers,setShowCovers] = useState(false);
   const [showBody,setShowBody] = useState(true);
-  const preview = artifacts.find(a=>a.file_format==='GLB'&&a.status==='READY');
+  const preview = artifacts.find(a=>a.type==='NATIVE_PREVIEW'&&a.status==='READY') ||
+    artifacts.find(a=>a.file_format==='GLB'&&a.status==='READY');
   useEffect(()=>setShowArtifact(false),[currentRevisionId,designStale,editorTransforms]);
   const warnings = useMemo(() => pdm ? analyzeEditorGeometry(pdm.components, editorTransforms,
     { width: pdm.enclosure_width, height: pdm.enclosure_height, depth: pdm.enclosure_depth },pdm.validation_policy,pdm) : [], [pdm, editorTransforms]);
@@ -251,7 +252,9 @@ export const Panel3DViewer: React.FC<{embedded?:boolean}> = ({embedded=false}) =
             <directionalLight position={[10, 10, 10]} intensity={1.2} />
             <pointLight position={[-10, -10, 5]} intensity={0.5} />
             <OrbitControls makeDefault target={[encW / 2, encH / 2, encD / 2]} />
-            {showArtifact && preview?.url ? <AssetObject url={assetUrl(preview.url)} scale={10}/> : <>
+            {showArtifact && preview?.url ? <AssetObject url={assetUrl(preview.url)} scale={10}
+              onSelect={id=>selectObject(pdm.components.find(c=>c.id===id)?.cem_component_id ||
+                pdm.routes.find(r=>r.id===id)?.conductor_id || id)}/> : <>
             {cadData?.primitives?.some((p:any)=>p.assembly_group) ? <PanelAssembly pdm={pdm} primitives={cadData.primitives}
               doorOpen={doorOpen} showCovers={showCovers} showBody={showBody} selectedId={selectedObjectId} onSelect={selectObject}/> : <>
             <mesh position={[encW / 2, encH / 2, encD / 2]}>
