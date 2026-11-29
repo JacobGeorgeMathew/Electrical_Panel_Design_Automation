@@ -205,6 +205,7 @@ class ProjectService:
         files=[{**preview,'artifact_type':'CAD_PREVIEW','file_format':'GLB','generator_name':'panelstudio-primitives','generator_version':'3'},
                 {**script,'artifact_type':'FREECAD_SCRIPT','file_format':'PY','generator_name':'existing-freecad-script','generator_version':FREECAD_SCRIPT_VERSION}]
         if revision_id is not None:
+            from app.documents.drawings import drawing_files
             from app.geometry.panel_features import panel_assembly
             from app.persistence.assets import canonical_json
             pdm=PhysicalDesignModel(**result['pdm'])
@@ -214,6 +215,7 @@ class ProjectService:
             declaration=self.assets.put(canonical_json(assembly.model_dump(mode='json')),'json')
             files.append({**declaration,'artifact_type':'CAD_ASSEMBLY','file_format':'JSON',
                 'generator_name':'panel-assembly','generator_version':'panel-assembly-1'})
+            files.extend(drawing_files(result,revision_id,self.assets))
         return files
 
     def load_revision(self,key,revision_id=None):

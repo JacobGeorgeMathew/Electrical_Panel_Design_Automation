@@ -38,8 +38,8 @@ MAX_ASSETS_BYTES = 16 * 1024 * 1024
 MAX_ASSETS = 2048
 FILE_FIELDS = ('artifact_type', 'file_format', 'storage_backend', 'storage_key',
                'sha256', 'byte_size', 'generator_name', 'generator_version')
-FORMATS = {'GLB': 'glb', 'JSON': 'json', 'PY': 'py', 'STEP': 'step', 'FCSTD': 'fcstd', 'PDF': 'pdf'}
-KEY_PATTERN = re.compile(r'sha256/[0-9a-f]{2}/[0-9a-f]{2}/[0-9a-f]{64}\.(glb|json|py|step|fcstd|pdf)')
+FORMATS = {'GLB': 'glb', 'JSON': 'json', 'PY': 'py', 'STEP': 'step', 'FCSTD': 'fcstd', 'PDF': 'pdf', 'SVG': 'svg'}
+KEY_PATTERN = re.compile(r'sha256/[0-9a-f]{2}/[0-9a-f]{2}/[0-9a-f]{64}\.(glb|json|py|step|fcstd|pdf|svg)')
 
 
 def invalid():

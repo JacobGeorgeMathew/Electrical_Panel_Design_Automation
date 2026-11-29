@@ -10,6 +10,8 @@ from app.services.project_lifecycle import ProjectLifecycle
 from app.models.api import OverlayCompatibilityInput
 from app.services.project_package import PackageImportRoute
 from app.documents.bom_export import bom_csv, parts_schedule
+from app.documents.drawings import saved_drawing
+from fastapi.responses import FileResponse
 
 router=APIRouter(prefix='/api/projects',tags=['projects'],route_class=PackageImportRoute)
 
@@ -100,6 +102,18 @@ def export_bom_csv(project_id:str,revision_id:str,service=Depends(get_service)):
 @router.get('/{project_id}/revisions/{revision_id}/parts-schedule')
 def export_parts_schedule(project_id:str,revision_id:str,service=Depends(get_service)):
     return parts_schedule(service.load_revision(project_id, revision_id))
+
+@router.get('/{project_id}/revisions/{revision_id}/drawings/{name}')
+def export_drawing(project_id:str,revision_id:str,name:str,service=Depends(get_service)):
+    design = service.load_revision(project_id, revision_id)
+    path, ref = saved_drawing(design, name, service.assets)
+    return FileResponse(path, filename=name,
+        media_type='application/pdf' if ref['file_format'] == 'PDF' else 'image/svg+xml',
+        headers={'ETag': ref['sha256'], 'X-Panel-Revision': design['revision_id'],
+            'X-Panel-Engineering-Approval': 'NOT_ESTABLISHED_BY_EXPORT',
+            'Cache-Control': 'private, max-age=31536000, immutable',
+            'Content-Security-Policy': "default-src 'none'; style-src 'none'; sandbox",
+            'X-Content-Type-Options': 'nosniff'})
 
 @router.post('/{project_id}/revisions/{revision_id}/restore',response_model=DesignPackage,status_code=201)
 def restore_revision(project_id:str,revision_id:str,data:ExpectedVersion,service=Depends(get_service)):

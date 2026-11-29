@@ -18,7 +18,7 @@ class AssetStore:
         self.root = root.resolve()
 
     def put(self, data: bytes, extension: str) -> dict:
-        if extension not in {"glb", "json", "py", "step", "fcstd", "pdf"}:
+        if extension not in {"glb", "json", "py", "step", "fcstd", "pdf", "svg"}:
             raise ValueError("Unsupported managed asset format.")
         digest = hashlib.sha256(data).hexdigest()
         key = f"sha256/{digest[:2]}/{digest[2:4]}/{digest}.{extension}"
@@ -48,7 +48,7 @@ class AssetStore:
         try:
             if (not isinstance(key, str) or not isinstance(digest, str)
                     or not re.fullmatch(r'[0-9a-f]{64}', digest)
-                    or not re.fullmatch(r'sha256/[0-9a-f]{2}/[0-9a-f]{2}/[0-9a-f]{64}\.(glb|json|py|step|fcstd|pdf)', key)
+                    or not re.fullmatch(r'sha256/[0-9a-f]{2}/[0-9a-f]{2}/[0-9a-f]{64}\.(glb|json|py|step|fcstd|pdf|svg)', key)
                     or key != f'sha256/{digest[:2]}/{digest[2:4]}/{digest}.{key.rsplit(".", 1)[-1]}'
                     or (size is not None and (type(size) is not int or size < 0))):
                 raise AssetUnavailable("Asset metadata is invalid.")
