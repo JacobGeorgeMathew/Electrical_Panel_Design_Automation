@@ -11,6 +11,7 @@ from app.models.api import OverlayCompatibilityInput
 from app.services.project_package import PackageImportRoute
 from app.documents.bom_export import bom_csv, parts_schedule
 from app.documents.drawings import saved_drawing
+from app.documents.wiring_export import wiring_schedule, wire_cut_csv
 from fastapi.responses import FileResponse
 
 router=APIRouter(prefix='/api/projects',tags=['projects'],route_class=PackageImportRoute)
@@ -102,6 +103,21 @@ def export_bom_csv(project_id:str,revision_id:str,service=Depends(get_service)):
 @router.get('/{project_id}/revisions/{revision_id}/parts-schedule')
 def export_parts_schedule(project_id:str,revision_id:str,service=Depends(get_service)):
     return parts_schedule(service.load_revision(project_id, revision_id))
+
+@router.get('/{project_id}/revisions/{revision_id}/wiring-schedule')
+def export_wiring_schedule(project_id:str,revision_id:str,service=Depends(get_service)):
+    return wiring_schedule(service.load_revision(project_id, revision_id))
+
+@router.get('/{project_id}/revisions/{revision_id}/wire-cut.csv')
+def export_wire_cut_csv(project_id:str,revision_id:str,service=Depends(get_service)):
+    design = service.load_revision(project_id, revision_id)
+    return Response(wire_cut_csv(design), media_type='text/csv; charset=utf-8', headers={
+        'Content-Disposition': 'attachment; filename="wire-cut.csv"',
+        'X-Panel-Revision': design['revision_id'],
+        'X-Panel-Snapshot-SHA256': design['snapshot_sha256'],
+        'X-Panel-Length-Status': 'PROVISIONAL_GEOMETRY',
+        'X-Panel-Engineering-Approval': 'NOT_ESTABLISHED_BY_EXPORT',
+        'X-Content-Type-Options': 'nosniff'})
 
 @router.get('/{project_id}/revisions/{revision_id}/drawings/{name}')
 def export_drawing(project_id:str,revision_id:str,name:str,service=Depends(get_service)):
