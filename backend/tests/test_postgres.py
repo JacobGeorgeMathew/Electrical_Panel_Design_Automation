@@ -190,10 +190,15 @@ def test_parameter_units_fixed_values_and_dependency_cycles():
     with pytest.raises(Exception): resolve_parameters(defs,{})
 
 
-def test_readiness_failure_is_safe():
+def test_readiness_failure_is_safe(tmp_path):
     from tests.local_client import LocalClient as TestClient
     from app.main import create_app
     class BrokenDB:
+        from types import SimpleNamespace
+        settings=SimpleNamespace(asset_root=tmp_path)
+        class sessions:
+            @staticmethod
+            def begin(): raise RuntimeError('database unavailable')
         def ready(self): return False
         def close(self): pass
     with TestClient(create_app(BrokenDB())) as client:

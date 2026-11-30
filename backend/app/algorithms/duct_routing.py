@@ -33,6 +33,7 @@ class DuctRouter(JPSThetaStarRouter):
         obstacles = self._build_obstacle_grid(layout.components, enclosure_w, enclosure_h)
         # Union outer footprints first: a T junction has no internal end wall.
         trough = unary_union([box(d.x,d.y,d.x+d.width,d.y+d.height) for d in ducts])
+        trough_interior = trough.buffer(-3)
         network = trough.buffer(-plan['margin'] if plan else -17)
         if plan and (network.is_empty or network.geom_type!='Polygon'):
             raise ValueError('Physical wiring duct network is disconnected or blocked.')
@@ -112,7 +113,7 @@ class DuctRouter(JPSThetaStarRouter):
                         enclosure_width=enclosure_w,enclosure_height=enclosure_h,enclosure_depth=enclosure_d,
                         validation_policy=SimpleNamespace(wire_clearance_mm=self.cfg.wire_clearance))
                     def geometry_fits(candidate):
-                        inside_candidate=[i for i,p in enumerate(candidate) if trough.buffer(-3).covers(Point(*p[:2]))
+                        inside_candidate=[i for i,p in enumerate(candidate) if trough_interior.covers(Point(*p[:2]))
                             and any(d.z+d.wall_mm<=p[2]<=d.z+d.depth-d.wall_mm for d in ducts)]
                         if not inside_candidate:return False
                         trial=WireRoute(id='ROUTE-'+conn.id,net_id=net.id,net_name=net.name,
@@ -130,7 +131,7 @@ class DuctRouter(JPSThetaStarRouter):
                             lambda candidate:self._route_is_clear(candidate,layout.components,sc,tc,enclosure_w,enclosure_h,enclosure_d),
                             geometry_fits)
                     except ValueError as exc:raise RoutePlanningError(conn.id,net.id,str(exc)) from exc
-                inside=[i for i,p in enumerate(points) if trough.buffer(-3).covers(Point(p[0],p[1])) and any(d.z+d.wall_mm<=p[2]<=d.z+d.depth-d.wall_mm for d in ducts)]
+                inside=[i for i,p in enumerate(points) if trough_interior.covers(Point(p[0],p[1])) and any(d.z+d.wall_mm<=p[2]<=d.z+d.depth-d.wall_mm for d in ducts)]
                 if not inside:raise RoutePlanningError(conn.id,net.id,'No retained trunk lies in a wiring duct.')
                 entry,exit=inside[0],inside[-1]
                 if not self._route_is_clear(points,layout.components,sc,tc,enclosure_w,enclosure_h,enclosure_d):

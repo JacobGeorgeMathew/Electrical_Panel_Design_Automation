@@ -26,7 +26,10 @@ def create_app(database=None, *, local_session=None):
             except ConfigurationError: pass
         app.state.database=db
         app.state.cad_executor=None
-        if db is not None and db.ready():
+        # A configured database can become available after startup. The durable
+        # consumer already retries unavailable connections and expired leases;
+        # readiness must not permanently disable it for this process lifetime.
+        if db is not None:
             app.state.cad_executor=JobRunner(db)
             app.state.cad_executor.start()
         try:

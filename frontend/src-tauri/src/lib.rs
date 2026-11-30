@@ -77,7 +77,10 @@ pub fn run() {
             if let tauri::RunEvent::Exit = event {
                 if let Some(state) = app.try_state::<Backend>() {
                     if let Some(child) = state.0.lock().unwrap().take() {
-                        let _ = child.kill();
+                        // Dropping CommandChild closes its sole stdin writer.
+                        // The sidecar then runs ASGI shutdown and reaps workers;
+                        // an immediate kill bypasses that lifecycle.
+                        drop(child);
                     }
                 }
             }

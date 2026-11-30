@@ -2,9 +2,10 @@ import React,{act} from 'react';
 import {createRoot,Root} from 'react-dom/client';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {useProjectStore} from '../../stores/projectStore';
-const flow=vi.hoisted(()=>({zoomIn:vi.fn(),zoomOut:vi.fn(),fitView:vi.fn()}));
+const flow=vi.hoisted(()=>({zoomIn:vi.fn(),zoomOut:vi.fn(),fitView:vi.fn(),updateNodeInternals:vi.fn()}));
 vi.mock('@xyflow/react',()=>({
- ReactFlowProvider:({children}:any)=><>{children}</>,ReactFlow:({children}:any)=><div>{children}</div>,
+ ReactFlowProvider:({children}:any)=><>{children}</>,ReactFlow:({children,nodes,nodeTypes}:any)=><div>{nodes.map((node:any)=>{const Node=nodeTypes[node.type];return <Node key={node.id} {...node}/>;})}{children}</div>,
+ useUpdateNodeInternals:()=>flow.updateNodeInternals,
  useReactFlow:()=>flow,useNodesState:(initial:any)=>[initial,vi.fn(),vi.fn()],useEdgesState:(initial:any)=>[initial,vi.fn(),vi.fn()],
  Background:()=>null,MiniMap:()=>null,BaseEdge:()=>null,EdgeLabelRenderer:({children}:any)=><>{children}</>,Handle:()=>null,
  Position:{Top:'top',Bottom:'bottom'},ConnectionMode:{Loose:'loose'},getSmoothStepPath:()=>['M 0 0 L 10 10',0,0],
@@ -14,6 +15,18 @@ import {SchematicViewer} from './SchematicViewer';
 let host:HTMLDivElement,root:Root;
 beforeEach(()=>{host=document.createElement('div');document.body.append(host);root=createRoot(host);useProjectStore.setState({schematicData:{width:1200,height:700,symbols:[],wires:[]}});});
 afterEach(()=>{act(()=>root.unmount());host.remove();vi.clearAllMocks();});
+
+it('refreshes handles after a same-size saved graph replacement',()=>{
+ const symbol={id:'symbol-1',name:'Device',type:'MCB',category:'MCB',x:20,y:20,width:40,height:80,label:'Device',
+  terminals:[{id:'pin-1',x:40,y:20}]};
+ useProjectStore.setState({schematicData:{width:300,height:400,symbols:[symbol],wires:[]}});
+ act(()=>root.render(<SchematicViewer/>));
+ expect(flow.updateNodeInternals).toHaveBeenCalledWith('symbol-1');
+ flow.updateNodeInternals.mockClear();
+ act(()=>useProjectStore.setState({schematicData:{width:300,height:400,
+  symbols:[{...symbol,terminals:[{id:'pin-1',x:50,y:20}]}],wires:[]}}));
+ expect(flow.updateNodeInternals).toHaveBeenCalledWith('symbol-1');
+});
 
 it('keeps zoom and fit controls inside the canvas so they remain available in fullscreen',async()=>{
  act(()=>root.render(<SchematicViewer/>));

@@ -6,6 +6,7 @@ The private seed route exists only in this process, never in app.main.
 """
 from dataclasses import replace
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -99,6 +100,19 @@ def main():
             session.origins = frozenset({origin})
             os.environ['PANEL_DATA_DIR'] = storage
             app = create_app(db, local_session=session)
+            # Optional retained, redacted lifecycle evidence for acceptance runs.
+            # This changes diagnostics only, never worker execution or fixtures.
+            diagnostic_dir = os.environ.get('PANEL_E2E_EVIDENCE_DIR')
+            if diagnostic_dir:
+                from app.observability import DiagnosticFormatter
+                directory = Path(diagnostic_dir)
+                directory.mkdir(parents=True, exist_ok=False)
+                # Uvicorn may close/reopen handlers during logging setup. The
+                # exclusive directory owns this run; append permits that reopen.
+                handler = logging.FileHandler(directory/'execution.jsonl', mode='a')
+                handler.setFormatter(DiagnosticFormatter())
+                logging.getLogger('panel.execution').addHandler(handler)
+                logging.getLogger('panel.execution').setLevel(logging.INFO)
 
             @app.post('/__e2e__/artifact-projects')
             def seed_artifacts():

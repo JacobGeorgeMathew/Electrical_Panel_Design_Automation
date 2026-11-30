@@ -25,7 +25,8 @@ def board(request):
 
 
 def test_input_and_version_pins():
-    assert pins() == json.loads((VERSION_FIXTURES / 'pins.json').read_text())
+    from tests.source_provenance import verify_source_revision
+    verify_source_revision()
 
 
 def test_exact_observed_output_and_artifact_hashes(board):

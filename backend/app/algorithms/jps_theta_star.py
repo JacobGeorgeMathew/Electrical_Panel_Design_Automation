@@ -318,6 +318,7 @@ class JPSThetaStarRouter:
             return False
         clearance = max(float(self.cfg.wire_clearance), self.grid_size)
         last_segment = len(points) - 2
+        footprints = {}
         for index, (a, b) in enumerate(zip(points, points[1:])):
             segment = LineString([(a[0], a[1]), (b[0], b[1])]).buffer(clearance, cap_style="square")
             for comp in components:
@@ -328,7 +329,10 @@ class JPSThetaStarRouter:
                 if index == last_segment and comp is dst:
                     continue
                 from app.geometry.transforms import component_footprint
-                footprint = component_footprint(comp)
+                key = id(comp)
+                if key not in footprints:
+                    footprints[key] = component_footprint(comp)
+                footprint = footprints[key]
                 if segment.intersects(footprint):
                     return False
         return True

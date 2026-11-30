@@ -236,17 +236,25 @@ class JobRunner:
         from app.services.project_service import ProjectService
         from app.services.recompute import recompute, check_base
         stopped, lost = Event(), Event()
+        deadline = time.monotonic() + self.budget.wall_seconds
 
         def heartbeat():
             while not stopped.wait(.5):
                 try:
                     with transaction(self.db) as session:
+                        if time.monotonic() >= deadline:
+                            JobRepository(session).fail(job['id'], self.owner, job['lease_token'],
+                                code='RECOMPUTE_TIMEOUT')
+                            lost.set()
+                            return
                         JobRepository(session).heartbeat(job['id'], self.owner, job['lease_token'], lease_seconds=30)
                 except Exception:
                     lost.set()
                     return
 
         def cancelled():
+            if time.monotonic() >= deadline:
+                raise WorkerFailure('RECOMPUTE_TIMEOUT')
             return lost.is_set() or self.stopping.is_set()
 
         def progress(stage, records):

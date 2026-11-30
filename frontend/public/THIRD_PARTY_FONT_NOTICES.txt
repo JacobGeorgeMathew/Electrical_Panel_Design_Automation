@@ -1,0 +1,5 @@
+PanelFlow 3D component-identifier labels use Kenpixel from the locked Three.js dependency.
+Source: https://www.kenney.nl/assets/kenney-fonts
+License: CC0 1.0 Universal Public Domain Dedication
+https://creativecommons.org/publicdomain/zero/1.0/
+The source dependency's examples/fonts/ttf/README.md records this attribution.

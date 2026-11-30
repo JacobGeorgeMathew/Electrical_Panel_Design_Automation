@@ -17,6 +17,7 @@ import {useCommandStore} from '../../stores/commandStore';
 import {useWorkspaceStore} from '../../stores/workspaceStore';
 import {ViewportCameraControls} from '../workspace/ViewportCameraControls';
 import { PhysicalComponent } from '../../types/pdm';
+import {viewerLabelFont} from './viewerText';
 
 export const ResponsiveCamera: React.FC<{ width: number; height: number; depth: number }> = ({ width, height, depth }) => {
   const { camera, size, controls, invalidate } = useThree();
@@ -102,7 +103,7 @@ const ComponentMesh: React.FC<ComponentMeshProps> = ({ comp, transform, isSelect
           {(isSelected || isHovered) && <mesh><boxGeometry args={[w*1.02,h*1.02,d*1.02]}/>
             <meshBasicMaterial color={isSelected?'#3B82F6':'#60A5FA'} wireframe/></mesh>}
         </group>
-        <Text position={[0, 0, d / 2 + 0.01]} fontSize={Math.min(w * 0.25, 0.12)} color="#FFFFFF"
+        <Text font={viewerLabelFont} position={[0, 0, d / 2 + 0.01]} fontSize={Math.min(w * 0.25, 0.12)} color="#FFFFFF"
           anchorX="center" anchorY="middle">{comp.cem_component_id}</Text>
       </group>
       {isSelected && mode && !hidden && (

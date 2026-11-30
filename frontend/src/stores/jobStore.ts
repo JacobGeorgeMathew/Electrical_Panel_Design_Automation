@@ -63,7 +63,7 @@ export const useJobStore = create<JobStore>()(persist((set, get) => {
       if (jobActive(job)) return;
       // An uncertain submission reuses the persisted intent/key. Explicit retry
       // after a terminal outcome is a new job against the currently saved base.
-      if (retry && old?.jobId && !job) {
+      if (old?.jobId && !job) {
         error(projectId, 'Refresh job status before retrying.'); return;
       }
       const view = state.document!;
@@ -155,11 +155,27 @@ export const useJobStore = create<JobStore>()(persist((set, get) => {
  * stops polling only; the Cancel job action revokes the durable server job. */
 export function pollDocumentJobs(projectId: string, interval = 1000) {
   const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout>;
-  const tick = async () => {
-    await useJobStore.getState().refresh(projectId, controller.signal);
-    if (!controller.signal.aborted) timer = setTimeout(tick, interval);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let inFlight = false;
+  const shouldPoll = () => {
+    const state = useJobStore.getState();
+    return !state.jobs[projectId] || jobActive(state.jobs[projectId]) ||
+      (!!state.tracking[projectId] && !state.tracking[projectId].jobId);
   };
+  const schedule = (delay = interval) => {
+    if (!controller.signal.aborted && !inFlight && timer === undefined) timer = setTimeout(tick, delay);
+  };
+  const tick = async () => {
+    timer = undefined;
+    if (controller.signal.aborted || inFlight) return;
+    inFlight = true;
+    try {await useJobStore.getState().refresh(projectId, controller.signal);}
+    finally {inFlight = false; if (shouldPoll()) schedule();}
+  };
+  const unsubscribe = useJobStore.subscribe(() => {
+    if (shouldPoll()) schedule(0);
+    else {clearTimeout(timer); timer = undefined;}
+  });
   void tick();
-  return () => {controller.abort(); clearTimeout(timer);};
+  return () => {controller.abort(); clearTimeout(timer); unsubscribe();};
 }

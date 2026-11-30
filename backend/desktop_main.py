@@ -1,9 +1,11 @@
 import argparse, multiprocessing, os, sys, threading
 import uvicorn
 
-def exit_when_parent_dies():
+def exit_when_parent_dies(server):
     sys.stdin.read()       # returns when Tauri closes the pipe
-    os._exit(0)
+    # Let the ASGI lifespan stop the queue consumer and reap bounded workers.
+    # Immediate os._exit would orphan an active native process group.
+    server.should_exit = True
 
 if __name__ == "__main__":
     multiprocessing.freeze_support()   # required for frozen apps on Windows
@@ -15,8 +17,8 @@ if __name__ == "__main__":
 
     if args.data_dir:
         os.environ["PANEL_DATA_DIR"] = args.data_dir
-    if args.exit_on_stdin_close:
-        threading.Thread(target=exit_when_parent_dies, daemon=True).start()
-
     from app.main import app
-    uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="info")
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=args.port, log_level="info"))
+    if args.exit_on_stdin_close:
+        threading.Thread(target=exit_when_parent_dies, args=(server,), daemon=True).start()
+    server.run()

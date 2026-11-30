@@ -183,12 +183,23 @@ def test_changed_rule_pin_invalidates_cached_full_and_incremental_without_rewrit
     assert incremental.candidate.snapshots == first.candidate.snapshots
     assert incremental.cad == full.cad == first.cad
     assert incremental.bom == full.bom == first.bom
-    assert all(record.status == 'EXECUTED' for record in incremental.records)
+    # A failed smaller-enclosure route is a real execution record, not a cache
+    # miss for the final successful enclosure. Compare every attempted signature
+    # rather than collapsing candidate retries into one row per adapter.
+    assert any(record.status == 'FAILED' and record.adapter == 'routes' for record in incremental.records)
+    assert all(record.status in {'EXECUTED','FAILED'} and record.executions==1 for record in incremental.records)
     assert {r.adapter for r in incremental.records} == {r.adapter for r in first.records}
-    previous = {r.adapter: r.input_signature for r in first.records}
-    assert all(record.input_signature != previous[record.adapter] for record in incremental.records)
+    previous = {r.input_signature for r in first.records}
+    assert all(record.input_signature not in previous for record in incremental.records)
     reused = IncrementalScheduler(cache=cache).run(changed, updated, force_full=True)
-    assert all(record.status == 'CACHED' and record.executions == 0 for record in reused.records)
+    successes = {r.input_signature for r in incremental.records if r.status=='EXECUTED'}
+    assert [r.input_signature for r in reused.records]==[r.input_signature for r in incremental.records]
+    for record in reused.records:
+        if record.input_signature in successes:
+            assert record.status=='CACHED' and record.executions==0
+        else:
+            # Failed attempts cannot become reusable success entries.
+            assert record.status=='FAILED' and record.executions==1
     with db.sessions() as session:
         retained = [dict(row) for row in session.execute(select(m.stage_results).where(
             m.stage_results.c.id.in_([row['id'] for row in old_rows]))).mappings()]

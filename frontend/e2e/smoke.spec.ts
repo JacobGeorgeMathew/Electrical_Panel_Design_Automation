@@ -46,6 +46,21 @@ test('viewport renders WebGL, picks a component, commits a gizmo drag and resize
   await page.setViewportSize({width: 1000, height: 800});
   await expect.poll(async () => (await canvas.boundingBox())!.width).toBeGreaterThan(100);
   expect(await originalCanvas!.evaluate(element => element === document.querySelector('canvas'))).toBe(true);
+  // Orbit/zoom must affect the real camera while leaving engineering data exact.
+  await page.getByTitle('Select components', {exact: true}).click();
+  const cameraDocument = await readDocument(page);
+  const cameraBefore = await page.evaluate(() => window.panelE2E.camera());
+  const box = (await canvas.boundingBox())!;
+  // The top-left canvas corner contains the overlaid Fit button. Drag in the
+  // empty lower corner so the gesture reaches OrbitControls rather than chrome.
+  await drag(page, {x: box.x + 20, y: box.y + box.height - 25},
+    {x: box.x + 80, y: box.y + box.height - 55});
+  await expect.poll(() => page.evaluate(() => window.panelE2E.camera()?.quaternion)).not.toEqual(cameraBefore!.quaternion);
+  const orbit = await page.evaluate(() => window.panelE2E.camera());
+  expect(orbit!.distance).not.toBeNull();
+  await page.mouse.wheel(0, 180);
+  await expect.poll(() => page.evaluate(() => window.panelE2E.camera()?.distance)).toBeGreaterThan(orbit!.distance!);
+  expect(await readDocument(page)).toEqual(cameraDocument);
 });
 
 test('command client previews without writes, commits, exact-retries and saves/reopens', async ({page, projectId, request: authorizedRequest}) => {

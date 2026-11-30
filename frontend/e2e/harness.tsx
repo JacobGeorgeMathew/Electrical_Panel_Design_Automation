@@ -87,6 +87,13 @@ const bridge = {
     const component = state.pdm!.components.find(c => c.cem_component_id === state.selectedObjectId)!;
     return selectedMesh().object.position.x / .01 - component.width / 2;
   },
+  camera: () => {
+    const root = _roots.get(document.querySelector('canvas')!)?.store.getState();
+    const camera = root?.camera;
+    const target = (root?.controls as unknown as {target?: Vector3})?.target;
+    return camera ? {position: camera.position.toArray(), quaternion: camera.quaternion.toArray(),
+      distance: target ? camera.position.distanceTo(target) : null} : null;
+  },
   // Deliberate fault injection for the acceptance oracle: move only the actual
   // Three.js object, bypassing gestures/stores/HTTP. Never used by a positive test.
   shiftMeshOnly: (deltaMm: number) => {
