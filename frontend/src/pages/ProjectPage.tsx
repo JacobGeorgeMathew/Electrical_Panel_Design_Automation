@@ -20,7 +20,7 @@ import {WorkspaceBottomPanel} from '../components/workspace/WorkspaceBottomPanel
 import {PanelResizeHandle} from '../components/workspace/PanelResizeHandle';
 import {WorkspaceDialog} from '../components/workspace/WorkspaceDialog';
 import {useWorkspaceCommands} from '../components/workspace/useWorkspaceCommands';
-import {assetUrl} from '../api/client';
+import {ArtifactPanel} from '../components/workspace/ArtifactPanel';
 import '../components/workspace/workspace.css';
 
 const tabs:{id:ViewTab;label:string;icon:typeof Box}[]=[
@@ -81,11 +81,11 @@ export function ProjectPage(){
           {state.activeTab==='threeD'&&<Panel3DViewer embedded/>}
           {state.activeTab==='layout2d'&&<Layout2DViewer embedded/>}
           {state.activeTab==='schematic'&&<SchematicViewer embedded/>}
-          {state.activeTab==='requirements'&&<Questionnaire/>}
+          {state.activeTab==='requirements'&&<Questionnaire generation={commands.recompute} save={commands.save}/>}
           {state.activeTab==='bom'&&<div className="workspace-document-view"><BOMTable/></div>}
           {state.activeTab==='catalog'&&<div className="workspace-document-view"><CatalogBrowser/><p className="library-note">Insert supported electrical devices with an exact catalog version, explicit placement and reviewed server preview. Mechanical catalog definitions remain read-only. <button className="workspace-button" onClick={()=>state.setActiveTab('requirements')}>Edit input requirements</button></p></div>}
           {state.activeTab==='validation'&&<div className="workspace-document-view"><ValidationPanel/></div>}
-          {state.activeTab==='documentation'&&<div className="workspace-document-view documentation-view"><h1>Project documentation</h1><p>{state.projectDescription||'No project description recorded.'}</p><dl><dt>Location</dt><dd>{state.projectLocation||'Unspecified'}</dd><dt>Project ID</dt><dd>{state.projectId}</dd><dt>Revision</dt><dd>{state.currentRevisionNo?`r${state.currentRevisionNo}`:'No generated revision'}</dd></dl><h2>Saved outputs</h2>{state.artifacts.length?state.artifacts.map(a=><p key={a.id}>{a.url&&a.status==='READY'?<a href={assetUrl(a.url)} download>{a.type||a.file_format} · {a.generator_version}</a>:<span>{a.file_format} · {a.status}</span>}</p>):<p>No published engineering outputs.</p>}<h2>Working with designs</h2><p>Save stores input drafts; accepted engineering operations are already durable. Recompute runs the saved document asynchronously. Review its effects in Activity &amp; errors and explicitly apply the proposal to update the working document. Publication of edited documents remains unavailable. Exports use the saved engineering revision.</p></div>}
+          {state.activeTab==='documentation'&&<div className="workspace-document-view"><ArtifactPanel/></div>}
         </div>
       </section>
       {ui.inspectorOpen&&<><PanelResizeHandle panel="inspector"/><div className="inspector-dock"><PropertiesInspector/></div></>}

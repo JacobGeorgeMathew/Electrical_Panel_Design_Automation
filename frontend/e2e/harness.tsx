@@ -7,6 +7,8 @@ import {configureTextBuilder} from 'troika-three-text';
 import {Panel3DViewer} from '../src/components/threeD/Panel3DViewer';
 import {Layout2DViewer} from '../src/components/layout/Layout2DViewer';
 import {PropertiesInspector} from '../src/components/workspace/PropertiesInspector';
+import {AssemblyHierarchy} from '../src/components/workspace/AssemblyHierarchy';
+import {ArtifactPanel} from '../src/components/workspace/ArtifactPanel';
 import {WorkspaceBottomPanel} from '../src/components/workspace/WorkspaceBottomPanel';
 import {useJobStore} from '../src/stores/jobStore';
 import {useWorkspaceCommands} from '../src/components/workspace/useWorkspaceCommands';
@@ -29,6 +31,13 @@ configureTextBuilder({defaultFontURL: '/node_modules/three/examples/fonts/ttf/ke
 async function load(projectId: string) {
   useCommandStore.getState().clear();
   const [view, record] = await Promise.all([fetchDocument(projectId),fetchProject(projectId)]);
+  if (record.current_revision_id) {
+    await useProjectStore.getState().openProject(projectId);
+    await useProjectStore.getState().viewRevision(record.current_revision_id);
+    useProjectStore.getState().setActiveTab('threeD');
+    useWorkspaceStore.getState().setCameraPose('front');
+    return view;
+  }
   // Production document adapter supplies authoritative view geometry. The harness
   // adds project metadata needed by the real workspace Save command.
   const pdm = view.snapshots.pdm as unknown as PhysicalDesignModel;
@@ -77,6 +86,18 @@ const bridge = {
     const state = useProjectStore.getState();
     const component = state.pdm!.components.find(c => c.cem_component_id === state.selectedObjectId)!;
     return selectedMesh().object.position.x / .01 - component.width / 2;
+  },
+  camera: () => {
+    const root = _roots.get(document.querySelector('canvas')!)?.store.getState();
+    const camera = root?.camera;
+    const target = (root?.controls as unknown as {target?: Vector3})?.target;
+    return camera ? {position: camera.position.toArray(), quaternion: camera.quaternion.toArray(),
+      distance: target ? camera.position.distanceTo(target) : null} : null;
+  },
+  assemblyPartPosition: (id: string) => {
+    const scene = _roots.get(document.querySelector('canvas')!)?.store.getState().scene;
+    const part = scene?.getObjectByName(id);
+    return part?.children.some(child => 'isMesh' in child) ? part.getWorldPosition(new Vector3()).toArray() : null;
   },
   // Deliberate fault injection for the acceptance oracle: move only the actual
   // Three.js object, bypassing gestures/stores/HTTP. Never used by a positive test.
@@ -134,18 +155,21 @@ declare global {interface Window {panelE2E: typeof bridge}}
 window.panelE2E = bridge;
 
 function Harness() {
+  const [hierarchy, setHierarchy] = React.useState(false);
   const selected = useProjectStore(state => state.selectedObjectId);
   const tab = useProjectStore(state=>state.activeTab);
   const commands = useWorkspaceCommands(()=>{});
   return <main style={{height: '100vh', display: 'flex', flexDirection: 'column'}}>
     <output aria-label="Harness selection">{selected || 'none'}</output>
-    <nav>{(['threeD','layout2d','schematic','catalog'] as const).map(tab=><button key={tab} onClick={()=>useProjectStore.getState().setActiveTab(tab)}>{tab}</button>)}
+    <nav>{(['threeD','layout2d','schematic','catalog','documentation'] as const).map(tab=><button key={tab} onClick={()=>useProjectStore.getState().setActiveTab(tab)}>{tab}</button>)}
+      <button onClick={() => setHierarchy(!hierarchy)}>Assembly tree</button>
       <button disabled={commands.save.disabled} onClick={commands.save.run}>Save draft</button>
       <button disabled={commands.undo.disabled} onClick={commands.undo.run}>Undo operation</button>
       <button disabled={commands.redo.disabled} onClick={commands.redo.run}>Redo operation</button>
     </nav>
     <div style={{display:'flex',flex:1,minHeight:0}}>
-      {tab==='layout2d'?<Layout2DViewer/>:tab==='schematic'?<SchematicViewer/>:tab==='catalog'?<CatalogBrowser/>:<Panel3DViewer/>}
+      {hierarchy && <aside style={{width:200,flexShrink:0,overflow:'auto'}}><AssemblyHierarchy/></aside>}
+      {tab==='documentation'?<div style={{flex:1,overflow:'auto'}}><ArtifactPanel/></div>:tab==='layout2d'?<Layout2DViewer/>:tab==='schematic'?<SchematicViewer/>:tab==='catalog'?<CatalogBrowser/>:<Panel3DViewer/>}
       <div style={{width:224,flexShrink:0,overflowY:'auto'}}><PropertiesInspector/></div>
     </div>
     <WorkspaceBottomPanel/>

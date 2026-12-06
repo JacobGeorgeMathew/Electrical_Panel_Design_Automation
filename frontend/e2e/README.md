@@ -92,3 +92,12 @@ proposal case uses the actual API for review/acceptance/retry/stale rejection,
 then the production viewer, Save and shared undo after reopen. It does not claim
 an automatic proposal UI exists. See [phase 2 evidence](../../docs/verification/phase-2-acceptance.md).
 Tauri, native CAD, other browsers and hardware WebGL remain separate checks.
+
+`artifacts.spec.ts` uses the production `AssemblyHierarchy` and `ArtifactPanel`.
+It checks normalized selection across actual WebGL picking, SVG and React Flow,
+then downloads a historical PDF through managed content and independently compares
+its received size/SHA-256 with server metadata. The private `artifact-projects`
+fixture creates two frozen revisions using the existing low-level historical
+publication fixture; it provides no runtime publication permission or engineering
+approval. The test verifies export does not advance the head or change artifact
+metadata. Run alongside `smoke.spec.ts` to include real WebGL gizmo drag/undo.

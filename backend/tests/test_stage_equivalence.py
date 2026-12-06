@@ -112,8 +112,11 @@ def changed_board(board, kind):
                           current_rating=row['current_rating'])
         choices = EngineeringChoices(components={row['component_version_id']: row})
     elif kind == 'ResizeEnclosure':
-        row = next(c for c in inputs.enclosures.rows.read() if c.id != pdm.enclosure_id
-                   and c.width >= pdm.enclosure_width and c.height >= pdm.enclosure_height)
+        # Bend-aware v5 may already select the largest catalog enclosure.
+        # Any explicit different enclosure still requires reconciliation of
+        # retained manual geometry; do not assume a larger row always exists.
+        row = max((c for c in inputs.enclosures.rows.read() if c.id != pdm.enclosure_id),
+                  key=lambda c:c.width*c.height)
         version = 'fixture-resize-version'
         choices = EngineeringChoices(components={version: dict(code=row.id, category='ENCLOSURE',
             component_version_id=version, specification=row.model_dump(), **row.model_dump(exclude={'id'}))})
@@ -299,7 +302,13 @@ def test_every_operation_matches_full_pass_or_explicit_reconciliation_conflict(b
                       or 'schematic' not in changed.document.generation_intent.manual_models]
     if 'placement' in expected_calls:
         index = expected_calls.index('placement')
-        expected_calls[index:index+1] = ['enclosure', 'zoning', 'placement', 'ducts']
+        placement_calls=['enclosure', 'zoning', 'placement', 'ducts']
+        if kind in {'UpdateRequirement','ChangeComponentRating'}:
+            # Independent v5 fixture expectation: the smaller candidate fails
+            # bend feasibility, then the next enclosure succeeds. Preserve the
+            # exact adapter accounting, including the unsuccessful attempt.
+            placement_calls+=['routes','zoning','placement','ducts']
+        expected_calls[index:index+1] = placement_calls
     assert calls == expected_calls
 
 
@@ -387,7 +396,8 @@ def test_scheduler_reexecutes_corrupt_cache_without_publishing(api, postgres_dat
     with db.sessions() as session:
         row = dict(session.execute(select(m.stage_results).where(
             m.stage_results.c.stage_id == 'routes',
-            m.stage_results.c.input_signature == next(r.input_signature for r in first.records if r.adapter == 'routes')
+            m.stage_results.c.input_signature == next(r.input_signature for r in first.records
+                if r.adapter == 'routes' and r.status in {'EXECUTED','CACHED'})
         )).mappings().one())
     if damage == 'payload':
         changes = dict(result={'invalid': 'typed-output'})
@@ -404,10 +414,13 @@ def test_scheduler_reexecutes_corrupt_cache_without_publishing(api, postgres_dat
         calls.append(name)
         return ADAPTERS[name].execute(value)
     second = IncrementalScheduler(cache=cache, execute_adapter=execute).run(base, inputs, force_full=True)
-    assert calls == ['routes']
+    # The rejected smaller enclosure has no successful route result to cache.
+    # Recheck that candidate, then reexecute the corrupted successful candidate.
+    assert calls == ['routes','routes']
     assert second.candidate == first.candidate and second.cad == first.cad and second.bom == first.bom
     assert_accounting(second.records, calls)
-    assert all(r.status == ('EXECUTED' if r.adapter == 'routes' else 'CACHED') for r in second.records)
+    assert [r.status for r in second.records if r.adapter=='routes']==['FAILED','EXECUTED']
+    assert all(r.status=='CACHED' for r in second.records if r.adapter!='routes')
     with db.sessions() as session:
         retained = dict(session.execute(select(m.stage_results).where(m.stage_results.c.id == row['id'])).mappings().one())
         assert all(retained[name] == value for name, value in changes.items())

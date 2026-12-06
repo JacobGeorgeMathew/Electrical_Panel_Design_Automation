@@ -2,7 +2,7 @@ import {useProjectStore} from '../../stores/projectStore';
 import {useWorkspaceStore,type WorkspaceTool} from '../../stores/workspaceStore';
 import {useDocumentStore} from '../../stores/documentStore';
 import {useCommandStore} from '../../stores/commandStore';
-import {assetUrl,exportProject,fetchFreeCADScript} from '../../api/client';
+import {exportProject} from '../../api/client';
 import {useJobStore, jobActive} from '../../stores/jobStore';
 import {recomputeAvailability} from '../../stores/documentStore';
 
@@ -17,16 +17,18 @@ export function useWorkspaceCommands(openDialog:(dialog:'project'|'help')=>void)
   const jobs=useJobStore();
   const recompute=recomputeAvailability(state);
   const busy=command.pending||docState.readOnly||state.isGenerating||state.isSaving||state.isLoadingProject||!!state.pendingRecovery;
+  const generating=!!jobs.pending[state.projectId]||jobActive(jobs.jobs[state.projectId]);
   const tool=(value:WorkspaceTool)=>{
     ui.setTool(value);state.setEditorMode(value==='measure'?'select':value);
     if(value==='measure')useWorkspaceStore.setState({inspectorOpen:true});
   };
   const reportError=(error:unknown)=>{state.setError(error instanceof Error?error.message:String(error));ui.setBottomTab('output');};
   const run=async(action:()=>Promise<unknown>)=>{try{await action();}catch(error){reportError(error);}};
-  const preview=state.artifacts.find(a=>a.file_format==='GLB'&&a.status==='READY');
+  const openArtifacts=()=>state.setActiveTab('documentation');
   const commands={
-    recompute:{label:'Recompute saved document',explanation:recompute.reason,run:()=>{ui.setBottomTab('output');void jobs.submit();},
-      disabled:busy||!!command.proposal||recompute.unavailable||!!jobs.pending[state.projectId]||jobActive(jobs.jobs[state.projectId])||
+    recompute:{label:state.pdm?'Recompute panel design':'Generate panel design',explanation:recompute.reason,
+      running:generating,run:()=>{ui.setBottomTab('output');void jobs.submit();},
+      disabled:busy||!!command.proposal||recompute.unavailable||generating||
         (!!jobs.tracking[state.projectId]&&!jobs.jobs[state.projectId])},
     previewCommand:{label:'Preview proposal',run:()=>void command.previewProposal(),disabled:busy||command.proposal?.kind!=='operations'},
     commitCommand:{label:'Apply proposal',run:()=>void command.commitProposal(),disabled:busy||!command.proposal},
@@ -47,7 +49,6 @@ export function useWorkspaceCommands(openDialog:(dialog:'project'|'help')=>void)
     layout:{label:'Reset workspace layout',run:ui.resetLayout,disabled:false},
     fit:{label:'Fit design',shortcut:'F',run:()=>ui.camera('fit'),disabled:!['threeD','layout2d','schematic'].includes(state.activeTab)||(!state.pdm&&!state.schematicData)},
     fullscreen:{label:'Full-screen viewport',shortcut:'Shift+F',run:()=>ui.camera('fullscreen'),disabled:!['threeD','layout2d','schematic'].includes(state.activeTab)},
-    generate:{label:docState.publication.label,explanation:docState.publication.reason,run:()=>{ui.setBottomTab('output');void state.runDesignPipeline().then(()=>{const current=useProjectStore.getState();if(current.projectId===state.projectId&&!current.errorMessage&&current.pdm)current.setActiveTab('threeD');});},disabled:busy||!!command.proposal||docState.publication.unavailable},
     requirements:{label:'Requirements',run:()=>state.setActiveTab('requirements'),disabled:false},
     catalog:{label:'Component library…',run:()=>state.setActiveTab('catalog'),disabled:false},
     select:{label:'Select',shortcut:'V',run:()=>tool('select'),disabled:busy},
@@ -61,10 +62,11 @@ export function useWorkspaceCommands(openDialog:(dialog:'project'|'help')=>void)
     validateRequirements:{label:'Validate requirements',run:()=>{ui.setBottomTab('validation');void state.validateCurrentRequirements();},disabled:busy},
     report:{label:'Detailed validation report',run:()=>state.setActiveTab('validation'),disabled:!state.pdm},
     exportProject:{label:'Project package (saved)…',run:()=>void run(async()=>downloadFile(new Blob([JSON.stringify(await exportProject(state.projectId))],{type:'application/json'}),`panel-project-${state.projectId}.json`)),disabled:busy},
-    exportGLB:{label:'Saved assembly · GLB',run:()=>{if(preview?.url){const a=document.createElement('a');a.href=assetUrl(preview.url);a.download='panel-assembly.glb';a.click();}},disabled:!preview?.url||state.designStale||state.hasUnsavedChanges},
-    exportCAD:{label:'FreeCAD script…',run:()=>void run(async()=>{const result=await fetchFreeCADScript(state.projectId);downloadFile(new Blob([result.script],{type:'text/x-python'}),`panel-${state.projectId}.py`);}),disabled:docState.readOnly||docState.unsupported||!state.pdm||state.designStale||state.hasUnsavedChanges},
+    exportGLB:{label:'Saved assembly · GLB…',run:openArtifacts,disabled:!state.currentRevisionId},
+    exportCAD:{label:'Saved FreeCAD script…',run:openArtifacts,disabled:!state.currentRevisionId},
+    exportSTEP:{label:'Saved revision · STEP…',run:openArtifacts,disabled:!state.currentRevisionId},
     help:{label:'Workspace help & shortcuts',run:()=>openDialog('help'),disabled:false},
-    documentation:{label:'Project documentation',run:()=>state.setActiveTab('documentation'),disabled:false},
+    documentation:{label:'CAD jobs & documentation',run:openArtifacts,disabled:false},
   };
   return commands;
 }

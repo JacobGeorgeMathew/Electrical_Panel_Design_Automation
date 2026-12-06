@@ -22,7 +22,7 @@ def jsonable(value):
     return value
 
 
-def import_legacy(database):
+def import_legacy(database, *, include_sample_projects=True):
     root=Path(__file__).resolve().parents[1]/'data'
     from app.persistence.assets import AssetStore
     assets=AssetStore(database.settings.asset_root)
@@ -149,7 +149,8 @@ def import_legacy(database):
         template=catalog.template('DB',resolve_capabilities=False)
         engine=RequirementEngine(templates={'DB':template})
         repo=ProjectRepository(s)
-        for project in json.loads((root/'sample_projects.json').read_text()):
+        samples = json.loads((root/'sample_projects.json').read_text()) if include_sample_projects else []
+        for project in samples:
             if s.scalar(select(m.projects.c.id).where(m.projects.c.project_code==project['id'])):
                 continue
             pid=repo.create(project['name'],template['archetype_version_id'],project['id'])

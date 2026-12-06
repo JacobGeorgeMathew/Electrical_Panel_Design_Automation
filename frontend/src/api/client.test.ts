@@ -1,5 +1,5 @@
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
-import {request,ApiError,fetchDocument,saveDocument,fetchRevision,previewDBEngineering} from './client';
+import {request,ApiError,fetchDocument,saveDocument,fetchRevision,previewDBEngineering,startCadJob} from './client';
 import loadFixture from '../types/fixtures/load-schedule-v1.json';
 import type {LoadSchedule} from '../types/loads';
 import {forgetLocalSession} from './localSession';
@@ -7,6 +7,16 @@ beforeEach(()=>forgetLocalSession());
 afterEach(()=>{vi.unstubAllGlobals();vi.unstubAllEnvs();vi.resetModules();});
 
 describe('API failures and cancellation',()=>{
+  it('binds STEP export to the requested saved revision through the authorized client',async()=>{
+    const fetch=vi.fn(async(url:string,_options?:RequestInit)=>new Response(
+      url.endsWith('/local-session') ? JSON.stringify({token:'a'.repeat(64)}) : JSON.stringify({id:'job-1',status:'PENDING'}),{status:200}));
+    vi.stubGlobal('fetch',fetch);
+    await startCadJob('P/1',7,'STEP','R/2');
+    const call=fetch.mock.calls.at(-1)!;
+    expect(call[0]).toContain('/projects/P%2F1/cad-generation');
+    expect(JSON.parse(call[1]?.body as string)).toEqual({expected_version:7,file_format:'STEP',revision_id:'R/2'});
+    expect(new Headers(call[1]?.headers).get('X-Panel-Session')).toBe('a'.repeat(64));
+  });
   it('sends prototype preview through the central authorized client without saving requirements',async()=>{
     const fetch=vi.fn(async(url:string,_options?:RequestInit)=>new Response(
       url.endsWith('/local-session') ? JSON.stringify({token:'a'.repeat(64)}) : JSON.stringify({engineering_status:'UNRESOLVED'}),{status:200}));

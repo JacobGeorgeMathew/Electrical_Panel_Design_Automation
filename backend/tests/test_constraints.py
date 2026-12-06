@@ -14,15 +14,42 @@ from app.repositories.enclosure_repository import EnclosureRepository
 from app.persistence.repositories import MemoryEnclosures
 
 
-@pytest.mark.parametrize('feeders,expected_enclosure',[(12,'ENC_800_1200_300'),(16,'ENC_1000_1200_300')])
-def test_generation_satisfies_all_physical_constraints(feeders,expected_enclosure):
-    package=DesignOrchestrator().generate_design('STRICT-DB',{'num_feeders':feeders},persist_requirements=False)
+@pytest.mark.parametrize('feeders,expected_enclosure',[
+    (4,'ENC_800_1000_300'), (5,'ENC_800_1000_300'),
+    (12,'ENC_1000_1200_300'), (16,'ENC_1000_1200_300')])
+def test_generation_satisfies_all_physical_constraints(feeders,expected_enclosure,monkeypatch):
+    engine=DesignOrchestrator(); physical=engine._physical_design; attempts=[]
+    def inspect(cem,components,nets,enclosure,heat):
+        try:
+            result=physical(cem,components,nets,enclosure,heat)
+        except DesignError as exc:
+            attempts.append((enclosure.id,exc.code))
+            raise
+        attempts.append((enclosure.id,'PASS'))
+        return result
+    monkeypatch.setattr(engine,'_physical_design',inspect)
+    package=engine.generate_design('STRICT-DB',{'num_feeders':feeders},persist_requirements=False)
     pdm=package['pdm']
     assert pdm['enclosure_id']==expected_enclosure
     assert package['validation_errors']==pdm['validation_results']==[]
     assert pdm['thermal_density_index']<=pdm['validation_policy']['thermal_density_limit_w_per_l']
     terms=sorted((c for c in pdm['components'] if c['category']=='TERMINAL'),key=lambda c:c['position']['x'])
     assert min(b['position']['x']-a['position']['x']-a['width'] for a,b in zip(terms,terms[1:]))>=4-1e-6
+    assert all(min(r['geometry']['bend_radii_mm'],default=float('inf'))>=r['wire_diameter_mm']/2+.03-1e-7
+               for r in pdm['routes'])
+    if feeders==12:
+        # Both pass the coarse size/thermal filter. The smaller candidate fails
+        # the real bend/obstacle-constrained terminal transition, then retries.
+        assert attempts==[('ENC_800_1200_300','ROUTING_INFEASIBLE'),(expected_enclosure,'PASS')]
+
+
+def test_enclosure_ranking_is_independent_of_catalog_order():
+    from app.services.enclosure_engine import EnclosureEngine
+    rows=EnclosureRepository().get_all()
+    def ranked(values):
+        return [e.id for e in EnclosureEngine(MemoryEnclosures(values)).candidates(1000,120.5)]
+    assert ranked(rows)==ranked(list(reversed(rows)))
+    assert ranked(rows)==['ENC_800_1200_300','ENC_1000_1200_300']
 
 
 def test_reported_terminal_gap_is_rejected_by_backend():
@@ -78,7 +105,7 @@ def test_seed_is_idempotent_and_failed_fixed_generation_preserves_project(api,po
     seed_constraints(postgres_database);seed_constraints(postgres_database)
     with postgres_database.sessions() as s:
         assert s.scalar(select(func.count()).select_from(m.design_rule_versions))==before
-        assert s.scalar(text('SELECT version_num FROM alembic_version'))=='0009_engineering_catalog'
+        assert s.scalar(text('SELECT version_num FROM alembic_version'))=='0010_desktop_profile'
     p=api.post('/api/projects',json={'name':'Strict constraints'}).json();key=p['id']
     saved=historical_design(api,key,expected_version=p['lock_version'])
     assert saved['pdm']['validation_policy']['din_clearance_mm']==4

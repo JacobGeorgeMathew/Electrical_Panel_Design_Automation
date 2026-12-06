@@ -129,8 +129,10 @@ def test_desktop_configuration_contains_no_renderer_shell_permission_or_static_s
     root = Path(__file__).resolve().parents[2]
     capability = json.loads((root/'frontend/src-tauri/capabilities/default.json').read_text())
     assert capability['windows'] == ['main']
-    assert capability['permissions'] == ['core:default', 'allow-local-session']
+    assert capability['permissions'] == ['core:default', 'allow-local-session', 'allow-desktop-launch']
     source = (root/'frontend/src-tauri/src/lib.rs').read_text()
-    assert '.env("PANEL_LOCAL_LAUNCH_SECRET", &credential)' in source
+    launcher = (root/'frontend/src-tauri/src/desktop.rs').read_text()
+    assert '.env("PANEL_LOCAL_LAUNCH_SECRET", &credential)' in launcher
+    assert '.env("PANEL_DESKTOP_PROOF", &proof)' in launcher
     assert 'getrandom::fill' in source and 'trusted_window(window.label()' in source
     assert 'host="127.0.0.1"' in (root/'backend/desktop_main.py').read_text()

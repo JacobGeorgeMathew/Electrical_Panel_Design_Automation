@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useProjectStore } from '../../stores/projectStore';
-import {useDocumentStore} from '../../stores/documentStore';
+import type {WorkspaceCommands} from '../workspace/useWorkspaceCommands';
 import { fetchQuestionnaire, fetchArchetype, fetchRequirementSuggestions } from '../../api/client';
 import type { Question, RequirementSuggestions } from '../../types/api';
 import { EnclosureConfigurator } from '../projects/EnclosureConfigurator';
@@ -19,12 +19,14 @@ const dependencyMatches = (dep: any, value: any) => {
   }
 };
 
-export const Questionnaire: React.FC = () => {
+export const Questionnaire: React.FC<{
+  generation: WorkspaceCommands['recompute'];
+  save: WorkspaceCommands['save'];
+}> = ({generation, save}) => {
   const {
     projectId,
     requirementValues,
     setRequirementValue,
-    runDesignPipeline,
     applyChangePropagation,
     cem,
     isGenerating,
@@ -32,7 +34,7 @@ export const Questionnaire: React.FC = () => {
     validationErrors,
     validationWarnings,
     setError,
-    validateCurrentRequirements,
+    hasUnsavedChanges,
     isSaving, isLoadingProject, pendingRecovery, viewedRevisionId, document: workingDocument
   } = useProjectStore();
 
@@ -42,11 +44,7 @@ export const Questionnaire: React.FC = () => {
   const [loadingQuestions, setLoadingQuestions] = useState(true);
   const [questionAttempt, setQuestionAttempt] = useState(0);
   const selectedArchetype = useProjectStore(state=>state.archetype);
-  const [submissionPhase, setSubmissionPhase] = useState<'validating' | 'generating' | null>(null);
-  const submitting = useRef(false);
-  const isProcessing = submissionPhase !== null || isGenerating;
-  const busy = !!viewedRevisionId || isProcessing || isSaving || isLoadingProject || !!pendingRecovery;
-  const {publication} = useDocumentStore();
+  const busy = !!viewedRevisionId || isGenerating || isSaving || isLoadingProject || !!pendingRecovery;
 
   useEffect(() => {
     const abort = new AbortController();
@@ -80,23 +78,6 @@ export const Questionnaire: React.FC = () => {
     applyChangePropagation(id, val);
   };
 
-  const handleValidate = async () => {
-    if (submitting.current || busy || !projectId || publication.unavailable) return;
-    submitting.current = true;
-    setSubmissionPhase('validating');
-    try {
-      if (await validateCurrentRequirements() && useProjectStore.getState().projectId === projectId) {
-        setSubmissionPhase('generating');
-        await runDesignPipeline();
-      }
-    } catch (error) {
-      setError(error instanceof Error ? error.message : String(error));
-    } finally {
-      submitting.current = false;
-      setSubmissionPhase(null);
-    }
-  };
-
   return (
     <div className="flex-1 min-h-0 overflow-y-auto max-w-5xl w-full mx-auto p-6 space-y-6">
       <div className="flex items-center justify-between bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl">
@@ -113,16 +94,17 @@ export const Questionnaire: React.FC = () => {
       </div>
 
       <div className="flex flex-wrap items-center gap-3 bg-slate-900/70 border border-slate-800 p-4 rounded-xl">
-        <button onClick={handleValidate} title={publication.reason||undefined} disabled={busy || !projectId || publication.unavailable} aria-busy={isProcessing}
+        {hasUnsavedChanges && <button onClick={save.run} disabled={save.disabled} className="workspace-button">Save draft</button>}
+        <button onClick={generation.run} title={generation.explanation || undefined}
+          disabled={generation.disabled} aria-busy={generation.running}
           className="requirements-generation-button px-4 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 rounded-lg text-xs font-semibold">
-          {isProcessing && <BoltLoader />}
-          {submissionPhase === 'validating' ? 'Validating requirements…' : isProcessing ? 'Generating & publishing…' : publication.unavailable ? publication.label : 'Validate, generate & publish (legacy)'}
+          {generation.running && <BoltLoader />}
+          {generation.label}
         </button>
-        {isProcessing && <span role="status" aria-live="polite" className="requirements-generation-status">
-          {submissionPhase === 'validating' ? 'Checking your electrical requirements…' : 'Building your electrical panel design…'}
-        </span>}
+        <span role="status" className="text-xs text-slate-400">
+          {generation.running ? 'See Activity & errors for generation progress.' : generation.explanation ?? 'Review and apply the generated design in Activity & errors.'}
+        </span>
       </div>
-      {publication.reason&&<p role="status" className="text-xs text-slate-400">{publication.reason} Requirement validation remains available from the Validate menu.</p>}
 
       {(errorMessage || validationErrors.length > 0) && (
         <div role="alert" className="bg-red-950/50 border border-red-800 rounded-xl p-4 text-sm text-red-200 space-y-1">

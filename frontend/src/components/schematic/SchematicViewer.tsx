@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Background, BaseEdge, ConnectionMode, EdgeLabelRenderer, getSmoothStepPath,
-  Handle, MiniMap, Position, ReactFlow, ReactFlowProvider, useEdgesState, useNodesState, useReactFlow,
+  Handle, MiniMap, Position, ReactFlow, ReactFlowProvider, useEdgesState, useNodesState, useReactFlow, useUpdateNodeInternals,
   type Connection, type EdgeProps, type NodeProps, type NodeTypes, type EdgeTypes,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
@@ -17,7 +17,11 @@ import {ConnectionPreview, type ConnectionDraft} from './ConnectionPreview';
 import { buildSchematicGraph, validateSchematicGraph, type SchematicEdge, type SchematicGraphData,
   type SchematicNode, type SchematicEdgeData, type WireClass } from './schematicGraph';
 
-const SymbolNode: React.FC<NodeProps<SchematicNode>> = ({ data, selected }) => {
+const SymbolNode: React.FC<NodeProps<SchematicNode>> = ({ id, data, selected }) => {
+  const updateNodeInternals = useUpdateNodeInternals();
+  // Receipts replace graph nodes without necessarily changing DOM dimensions.
+  // ResizeObserver need not fire; refresh handle bounds for the saved pin layout.
+  useEffect(() => {updateNodeInternals(id);}, [id, data.terminals, data.width, data.height, updateNodeInternals]);
   const top = data.terminals.filter((terminal) => terminal.y <= data.height / 2);
   const bottom = data.terminals.filter((terminal) => terminal.y > data.height / 2);
   const handles = (terminals: typeof data.terminals, position: Position, kind: 'source' | 'target') =>

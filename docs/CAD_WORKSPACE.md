@@ -28,8 +28,10 @@ published revisions stay immutable. Physical gestures keep a transient preview a
 commit one `MoveComponent` on release. Coordinate fields in 2D, 3D and the inspector
 use the same enclosure-mm command path and snap preferences. Both viewers install
 only the returned PDM. Undo/redo uses server operation history, including after reopen.
-Rotation stays disabled until physical/routing support is available. Camera,
-visibility, explode and grid preferences emit no engineering operations.
+Freeform rotation controls remain disabled. The inspector offers only rotations
+permitted by reviewed catalog and mounting data, using an explicit previewed
+`RotateComponent` operation. Camera, visibility, explode and grid preferences
+emit no engineering operations.
 
 The typed schematic page is a presentation projection with stable symbol/pin IDs.
 Symbol release commits `MoveSymbol`; labels and valid shared-pin junction markers
@@ -94,6 +96,11 @@ Header. Disabled actions explain their limitation. Activity & errors now provide
 Recompute progress, failure codes, stage records and proposal review/acceptance.
 The toolbar also exposes Recompute. Polling resumes after page reload using the
 retained job ID and submission key; recent server jobs can also be discovered.
+Polling stops at a terminal result and resumes for a new submission. Transient
+transport errors retain the same intent; an acknowledged job with unknown status
+must be refreshed before another submission. Recompute has a bounded parent
+lifetime (120 seconds by default); overdue work fails with `RECOMPUTE_TIMEOUT`
+and cannot attach a late result. Cancellation and failures preserve the document.
 Applying a result checks document ID, sequence, project lock, content hash and local
 draft state before and after the request. Newer edits remain in the editor with a
 visible conflict. Display preferences are separate. Successful recompute acceptance
@@ -137,7 +144,95 @@ generation/export state. Generation is indeterminate because the existing synchr
 API does not publish stage progress. No synthetic percentages or engineering results
 are displayed. Exports continue to use the saved revision and existing API endpoints.
 
+The Documentation view now exposes **CAD jobs & documentation**. Export menu,
+BOM script and 3D download/job shortcuts open this same panel. Choose a saved
+revision to view its bounded PDM hierarchy, managed artifacts, CAD job states and
+frozen documentation. History selection uses the existing read-only revision
+workflow and requires local edits/recovery to be resolved. Browser hierarchy
+selection uses PDM IDs and the shared CEM/conductor normalization, so the inspector,
+SVG, React Flow and Three.js select the same engineering object. The tree groups
+devices under their saved rails and lists mechanical hardware and wire routes;
+it is not an arbitrary CAD feature editor. Objects absent from the displayed PDM
+cannot be selected. The tree is limited to 10,000 objects.
+
+Artifact rows identify owning revision, format, generator, status, hash, byte size
+and scope. READY downloads require a managed `/api/artifacts/{id}/content` URL
+for that revision, hash and size metadata, and matching received bytes. The server
+also verifies managed files. GLB remains a tessellated preview; STEP represents
+bounded exact geometry; a saved Python script requires separate native execution
+verification. Frozen PDF/SVG drawings retain their original source revision printed
+on the sheet even after restore/import; rows identify the owning revision.
+Original saved downloads remain available across generator-version drift. Missing
+outputs are shown explicitly and are never reconstructed by opening the panel.
+
+New STEP jobs require a complete frozen bundle, a verified `panel-assembly-1`
+declaration and zero saved physical violations. Preview jobs additionally require
+the current compatible revision. The backend has no general kernel capability
+endpoint: request buttons describe prerequisites, and the worker checks the pinned
+native runtime. Pending artifact states are rediscovered on reopen and polled while
+the panel is mounted. Worker and compatibility error codes remain visible; switching
+project/revision aborts reads and fences late downloads/job acknowledgements.
+No job result replaces working geometry or publishes a revision.
+
+BOM CSV, parts JSON, terminal/wiring JSON and provisional wire-cut CSV use explicit
+revision endpoints backed by verified frozen snapshots. Their names include revision
+number and UUID. These documents establish neither engineering approval nor
+manufacturing/standards certification. Provisional lengths, missing manufacturer
+data and allowance blockers remain in the schedules. STEP import is unavailable
+here: the existing backend import contract requires a catalog model identity and
+human-confirmed origin, creates a new draft catalog version and cannot replace
+project geometry. The workspace has no eligible catalog import capability context.
+
 Frontend tests cover shell navigation, selection normalization, inspector synchronization,
 measurements, dividers, responsive collapse, save shortcuts, generation state, camera
 zoom/aspect/orientation, non-replayed fullscreen, and schematic ResizeObserver cleanup.
 The existing viewer, project lifecycle, and API tests remain in place.
+
+## CAD interoperability and platform limits
+
+The initial approved pilot target is the measured Arch Linux **x86_64** host.
+Windows, macOS, ARM and other Linux distributions have no interoperability or
+installer support claim. Tauri's `bundle.targets: "all"` is build configuration;
+it does not establish tested platform support. Clean installation, installed
+upgrade and installed Tauri hardware WebGL remain unverified, including on Linux. Automated
+Linux checks exercise a newly frozen sidecar, actual native export/reopen,
+saved-data restart and active-worker shutdown; these do not qualify an installed
+Tauri application. See the [phase 5 acceptance evidence](verification/phase-5-cad-acceptance.md)
+for actual commands, results and outstanding checks.
+The separate Chromium hardware check records the actual Intel renderer and
+exercises picking, drag and camera gestures; it does not qualify Tauri WebKit.
+
+The bounded native output is **STEP AP214**, with a native tessellated GLB and
+JSON verification record attached only after a separate STEP-only process
+reopens the export successfully. This reader uses the same pinned OCCT kernel;
+other CAD vendors/readers have not been qualified. PDM, exact declarations,
+STEP and drawings use millimetres; GLB vertices use metres (`0.001` conversion),
+with enclosure XYZ preserved. The existing viewer uses 100 mm world units.
+PDF/SVG panel sheets show saved envelopes and schematic presentation; they do
+not reproduce all native device surfaces, wire solids, holes or cutouts.
+Print the A3 sheets at 100% for their stated scale.
+
+Native work requires the separately supplied, hash-pinned Linux FreeCAD 1.0.2 /
+OCCT 7.8.1 runtime selected through the backend's `PANEL_NATIVE_RUNTIME`.
+The Tauri bundle declares only `panel-backend`; the PyInstaller specification
+includes the fixed native entry script but does not bundle FreeCAD. PostgreSQL,
+database readiness, the managed asset store and compatible saved model/generator
+pins are also required. Runtime redistribution and installer qualification remain
+separate human decisions. A saved `.py` download is script text; no FCStd, IGES,
+DXF or general parametric CAD interchange capability is advertised here.
+
+Build-only sidecar dependencies are pinned in `backend/requirements-desktop.txt`.
+The configured queue consumer retries an unavailable database; `/ready` reports
+503 until migration/database readiness is restored. PostgreSQL remains separately
+provisioned, not an automatically installed or launched Tauri service. Closing
+the wrapper's sidecar pipe requests graceful backend shutdown and worker cleanup.
+The [Linux manual procedure](verification/phase-5-linux-desktop-procedure.md)
+covers installed launch, upgrade, outage recovery and physical GPU checks.
+
+Missing or corrupt assets, unavailable runtime/pins, unsupported saved sweeps,
+native crashes and reopen mismatches fail explicitly. Opening a historical
+revision or downloading its original files never repairs routes, rebuilds a
+missing declaration or regenerates drawings. Original bytes remain authoritative;
+ownership can change during package import/restore while the printed source
+revision stays frozen. Numerical CAD verification does not grant engineering,
+manufacturing or standards approval.

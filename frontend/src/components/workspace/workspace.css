@@ -1028,3 +1028,12 @@
   }
 }
 
+.assembly-hierarchy ul {list-style:none;padding-left:12px;margin:4px 0;}
+.assembly-hierarchy .browser-item {white-space:normal;overflow-wrap:anywhere;text-align:left;}
+.assembly-hierarchy [aria-pressed="true"] {background:#164e63;color:#cffafe;}
+.artifact-panel select {max-width:100%;color:inherit;background:#172332;padding:6px;}
+.artifact-panel .workspace-button {margin:4px;}
+.artifact-list {list-style:none;padding:0;}
+.artifact-list li {border:1px solid #334155;border-radius:4px;padding:12px;margin:10px 0;overflow-wrap:anywhere;}
+.artifact-list p {margin:6px 0;}
+.artifact-list small {display:block;}

@@ -40,6 +40,43 @@ beforeEach(() => {
 afterEach(() => {vi.useRealTimers();});
 
 describe('durable recompute tracking', () => {
+  it.each(['SUCCEEDED', 'FAILED', 'CANCELLED'] as const)('stops polling at %s, then wakes for a new submission', async terminal => {
+    vi.useFakeTimers();
+    await useJobStore.getState().submit();
+    api.fetchRecomputeJob.mockResolvedValue(job(terminal));
+    const stop = pollDocumentJobs('project-1');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(api.fetchRecomputeJob).toHaveBeenCalledTimes(1);
+    api.fetchRecomputeJob.mockResolvedValue({...job('RUNNING'), id: 'job-2'});
+    api.submitRecomputeJob.mockResolvedValue({...job(), id: 'job-2'});
+    await useJobStore.getState().submit(true);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(api.fetchRecomputeJob.mock.calls.length).toBeGreaterThan(1);
+    stop();
+  });
+  it('retains a delayed job through transient polling errors and stops after completion', async () => {
+    vi.useFakeTimers();
+    await useJobStore.getState().submit();
+    api.fetchRecomputeJob.mockRejectedValueOnce(new Error('Temporary status outage'))
+      .mockResolvedValueOnce(job('RUNNING')).mockResolvedValueOnce(complete());
+    const stop = pollDocumentJobs('project-1');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(api.fetchRecomputeJob).toHaveBeenCalledTimes(3);
+    expect(useJobStore.getState().jobs['project-1'].state).toBe('SUCCEEDED');
+    expect(useJobStore.getState().statusErrors['project-1']).toBeNull();
+    stop();
+  });
+  it('deduplicates simultaneous submissions and waits for unknown retained job status', async () => {
+    const response = deferred<RecomputeJob>(); api.submitRecomputeJob.mockReturnValue(response.promise);
+    const first = useJobStore.getState().submit();
+    await useJobStore.getState().submit();
+    expect(api.submitRecomputeJob).toHaveBeenCalledTimes(1);
+    response.resolve(job()); await first;
+    useJobStore.setState({jobs: {}});
+    await useJobStore.getState().submit();
+    expect(api.submitRecomputeJob).toHaveBeenCalledTimes(1);
+    expect(useJobStore.getState().errors['project-1']).toContain('Refresh job status');
+  });
   it('acknowledges queued work, persists its base/key and resumes polling after rehydration without resubmitting', async () => {
     const original = useProjectStore.getState().document;
     await useJobStore.getState().submit();

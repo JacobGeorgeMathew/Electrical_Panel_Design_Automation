@@ -18,9 +18,26 @@ export const test = base.extend<{projectId: string}>({
       try {await use(authorized);} finally {await authorized.dispose();}
     } finally {await auth.dispose();}
   },
-  page: async ({page}, use) => {
+  page: async ({page}, use, testInfo) => {
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
+    if (process.env.PANEL_E2E_HARDWARE_WEBGL === '1') {
+      const renderer = await page.evaluate(() => {
+        const gl = document.createElement('canvas').getContext('webgl2');
+        if (!gl) return null;
+        const ext = gl.getExtension('WEBGL_debug_renderer_info');
+        const result = ext ? {vendor: String(gl.getParameter(ext.UNMASKED_VENDOR_WEBGL)),
+          renderer: String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)), error: gl.getError()} : null;
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
+        return result;
+      });
+      await testInfo.attach('hardware-renderer', {body: JSON.stringify({checkedUTC: new Date().toISOString(),
+        browserVersion: page.context().browser()?.version(), graphics: renderer}), contentType: 'application/json'});
+      expect(renderer, 'Hardware verification requires a real inspectable WebGL2 context').not.toBeNull();
+      expect(renderer!.renderer).not.toMatch(/swiftshader|llvmpipe|softpipe|software|lavapipe/i);
+      expect(renderer!.renderer.length).toBeGreaterThan(0);
+      expect(renderer!.error).toBe(0);
+    }
     await use(page);
     expect(errors, 'Uncaught browser errors').toEqual([]);
   },

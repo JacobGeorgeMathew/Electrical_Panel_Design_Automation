@@ -1,0 +1,16 @@
+{
+  "schema_version": "source-revision-1",
+  "source_revision": "P5-T11-Part-2C",
+  "base_git_commit": "d9ba557db9327f2872024ca785281e652776e6ca",
+  "part2b_source": {
+    "path": "source-revisions/p5-t11-part2b-native.json",
+    "sha256": "732c04b5d4a0f7e908f09c991cd07e3f6ddeb92673ce62722497aedcb76ae931"
+  },
+  "changed_source_sha256": {
+    "app/jobs/runner.py": "9667ec77d5883c540fe995bb3af1779eb70c765ea721fc29d58600faae6d0e91",
+    "app/jobs/worker.py": "1bbeb2d43176dbf90077179458bf1107dc79899eeca275f5b2ca43ac3bb7ee97",
+    "app/main.py": "98d65f36181b21941ba98b33a310454cbbdb5f3963adbc4c2df9210b8d80a624",
+    "app/persistence/jobs.py": "a2915949bb9f29f2e07920c2834983d469c6e7a7dff3497bdf1797afc0d1ab54",
+    "desktop_main.py": "52f65238fb4c70e7d326642a96771fe8ebe96dc1a22be8f2fb20b8e1cab941ac"
+  }
+}

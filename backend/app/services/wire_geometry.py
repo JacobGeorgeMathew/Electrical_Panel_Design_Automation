@@ -64,10 +64,19 @@ def build_wire_geometry(route,pdm):
     bend_radius=route.minimum_bend_radius_mm
     if route.routing_algorithm=='duct-Manhattan-A*/data-v1':
         if bend_radius is None:raise ValueError('Reviewed routing requires a declared minimum bend radius.')
+    if bend_radius is not None:
         bend_radius=max(bend_radius,route.wire_diameter_mm/2+.03)
     centerline,radii=circular_centerline(original,bend_radius)
+    # A fillet with no positive inner tube radius cannot form a valid solid.
+    # This is geometric feasibility, not an invented manufacturer bend limit.
+    floor=route.wire_diameter_mm/2+.03
+    if any(radius<floor-1e-7 for radius in radii):
+        raise ValueError('Wire bend cannot retain a positive inner sweep radius.')
     # Validate a swept envelope in 3D, including sampled-arc error (< 0.02 mm here).
     radius=max(route.wire_diameter_mm/2,pdm.validation_policy.wire_clearance_mm)+.03
+    # A component's transformed envelope is constant for this validation call.
+    # Keep this local: edited positions/rotations must be recomputed next time.
+    envelopes={}
     for a,b in zip(centerline,centerline[1:]):
         if any(not radius<=p[k]<=bound-radius for p in (a,b) for k,bound in enumerate((pdm.enclosure_width,pdm.enclosure_height,pdm.enclosure_depth))):
             raise ValueError('Wire surface leaves the enclosure cavity.')
@@ -75,9 +84,11 @@ def build_wire_geometry(route,pdm):
             # Terminal entry is explicitly allowed only in the endpoint device's
             # original straight lead envelope, not anywhere in its body.
             from app.geometry.transforms import component_bounds
-            lower,upper=component_bounds(c)
-            lo=tuple(v-radius for v in lower)
-            hi=tuple(v+radius for v in upper)
+            key=id(c)
+            if key not in envelopes:
+                lower,upper=component_bounds(c)
+                envelopes[key]=(tuple(v-radius for v in lower),tuple(v+radius for v in upper))
+            lo,hi=envelopes[key]
             if not segment_hits_box(a,b,lo,hi):continue
             endpoint=0 if c.cem_component_id==route.from_component else -1 if c.cem_component_id==route.to_component else None
             if endpoint is not None:
@@ -96,8 +107,9 @@ def build_wire_geometry(route,pdm):
             for index in (route.duct_entry_index,route.duct_exit_index))
         tube_radius=route.wire_diameter_mm/2+.03
         interior=unary_union([box(d.x,d.y,d.x+d.width,d.y+d.height) for d in pdm.ducts]).buffer(-max(d.wall_mm for d in pdm.ducts))
+        interior_margin=interior.buffer(.01)
         def fully_inside(p):
-            return interior.buffer(.01).covers(Point(*p[:2]).buffer(tube_radius)) and any(
+            return interior_margin.covers(Point(*p[:2]).buffer(tube_radius)) and any(
                 d.z+d.wall_mm+tube_radius<=p[2]<=d.z+d.depth-d.wall_mm-tube_radius for d in pdm.ducts)
         # A rounded approach enters the trough after the original polyline
         # corner. Classify this transition as a lead, and retain explicit bounds
@@ -109,7 +121,7 @@ def build_wire_geometry(route,pdm):
         if not trunk:raise ValueError('Rounded duct trunk is discontinuous.')
         path=LineString([(p[0],p[1]) for p in trunk]) if len(trunk)>1 else Point(*trunk[0][:2])
         if path.length<1e-9:path=Point(*trunk[0][:2])
-        if not interior.buffer(.01).covers(path.buffer(tube_radius)):
+        if not interior_margin.covers(path.buffer(tube_radius)):
             raise ValueError('Rounded wire surface leaves the duct interior.')
         if any(not any(d.z+d.wall_mm+tube_radius<=p[2]<=d.z+d.depth-d.wall_mm-tube_radius
             for d in pdm.ducts) for p in trunk):

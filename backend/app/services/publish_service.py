@@ -194,11 +194,13 @@ def publish(service, key, request):
     outputs = dict(cem=cem.model_dump(mode='json'), pdm=pdm.model_dump(mode='json'),
         schematic=source.snapshots.schematic.model_dump(mode='json'), bom=result.bom, cad=result.cad,
         validation_errors=[v.model_dump(mode='json') for v in pdm.validation_results])
-    files = service.generate_files(outputs)
+    from uuid import uuid4
+    revision_id = uuid4()
+    files = service.generate_files(outputs, revision_id=str(revision_id))
     from app.persistence.revision_outputs import prepare_outputs
     from app.persistence.revisions import write_revision
     prepared = prepare_outputs(project, source.snapshots.requirements, answers, outputs, manifest,
-        files, source.model_dump(mode='json'), service.assets, request.expected_version)
+        files, source.model_dump(mode='json'), service.assets, request.expected_version, revision_id=revision_id)
     with service.db.sessions.begin() as session:
         ProjectRepository(session).check_version(key, request.expected_version)
         cache.check_current(session, source.document.document_id)

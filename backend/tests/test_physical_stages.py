@@ -93,7 +93,8 @@ def test_exact_baseline_pdm_cad_bom_and_export(board):
     assert bom.bom.read() == full['bom']
     assert result.freecad_script == CADEngine().export_freecad_script(pdm.read())
     compile(result.freecad_script, 'adapter-assembly.py', 'exec')
-    baseline = json.loads((FIXTURES / (case['id']+'.observed.json')).read_text())['hashes']
+    from tests.design_baseline_support import VERSION_FIXTURES
+    baseline = json.loads((VERSION_FIXTURES / (case['id']+'.observed.json')).read_text())['hashes']
     for field, payload in (('pdm', pdm.read().model_dump()), ('cad', result.cad.read()), ('bom', bom.bom.read())):
         assert content_hash(payload) == baseline[field]['sha256']
     assert hashlib.sha256(result.freecad_script.encode()).hexdigest() == baseline['assembly.py']['sha256']

@@ -24,7 +24,7 @@ ARTIFACT_FIELDS = frozenset({'id', 'artifact_type', 'file_format', 'storage_back
     'storage_key', 'sha256', 'byte_size', 'generator_name', 'generator_version',
     'source_model_kind', 'source_model_sha256'})
 ASSET_FORMATS = {'GLB': 'glb', 'JSON': 'json', 'PY': 'py', 'STEP': 'step',
-                 'FCSTD': 'fcstd', 'PDF': 'pdf'}
+                 'FCSTD': 'fcstd', 'PDF': 'pdf', 'SVG': 'svg'}
 
 
 @dataclass(frozen=True)

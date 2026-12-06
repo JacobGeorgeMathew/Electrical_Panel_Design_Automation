@@ -28,6 +28,7 @@ from app.services.requirement_engine import RequirementEngine
 
 BACKEND = Path(__file__).resolve().parents[1]
 FIXTURES = Path(__file__).parent / 'fixtures/design_baselines'
+VERSION_FIXTURES = FIXTURES / ENGINE_VERSION
 CASES = json.loads((FIXTURES / 'cases.json').read_text())
 
 

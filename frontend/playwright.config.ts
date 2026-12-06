@@ -17,7 +17,10 @@ export default defineConfig({
     viewport: {width: 1440, height: 1000},
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
-    // Headless CI still uses an actual WebGL implementation and browser events.
-    launchOptions: {args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']},
+    // The opt-in hardware run must also pass the renderer check in fixtures.ts.
+    // Ordinary headless CI uses software WebGL and cannot qualify hardware.
+    launchOptions: {args: process.env.PANEL_E2E_HARDWARE_WEBGL === '1'
+      ? ['--enable-gpu', '--ignore-gpu-blocklist']
+      : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']},
   },
 });

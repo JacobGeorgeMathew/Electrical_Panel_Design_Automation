@@ -4,7 +4,9 @@ import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {useProjectStore} from '../../stores/projectStore';
 import {useWorkspaceStore,panelSize} from '../../stores/workspaceStore';
 import {useCommandStore} from '../../stores/commandStore';
+import {useJobStore} from '../../stores/jobStore';
 import {ApiError} from '../../api/client';
+import {documentSchematicGraph} from '../schematic/schematicGraph';
 import fixture from '../../types/fixtures/document-v1.json';
 const lifecycle=vi.hoisted(()=>({mounted:vi.fn(),unmounted:vi.fn()}));
 // Shell layout/generation tests do not own job transport. Its polling, reload and
@@ -47,15 +49,15 @@ describe('engineering workspace',()=>{
     expect(useCommandStore.getState().proposal).toEqual(proposal);
     act(()=>useCommandStore.getState().clear());
   });
-  it('labels historical legacy output and disables editing, Save and Publish shortcuts',()=>{
+  it('labels historical legacy output and disables editing, Save and generation',()=>{
     const save=vi.spyOn(useProjectStore.getState(),'saveCurrentProject').mockResolvedValue();
     useProjectStore.setState({viewedRevisionId:'OLD',publishedDesign:{output_status:'MISSING_OUTPUTS',cem:{requirements:[]}} as any,selectedObjectId:'Q1'});
     act(()=>root.render(<ProjectPage/>));
     expect(host.querySelector('.workspace-notice')?.textContent).toContain('Historical read-only');
     expect(host.querySelector('.workspace-notice')?.textContent).toContain('Unsupported legacy output');
     expect((host.querySelector('[aria-label="Inspector x"]') as HTMLInputElement).disabled).toBe(true);
-    const publish=host.querySelector('[aria-label="Publish unavailable"]') as HTMLButtonElement;
-    expect(publish.disabled).toBe(true);
+    const generation=host.querySelector('[aria-label="Recompute panel design"]') as HTMLButtonElement;
+    expect(generation.disabled).toBe(true);
     act(()=>host.dispatchEvent(new KeyboardEvent('keydown',{key:'s',ctrlKey:true,bubbles:true,cancelable:true})));
     expect(save).not.toHaveBeenCalled();
     expect(host.textContent).toContain('Return to working draft');
@@ -69,20 +71,25 @@ describe('engineering workspace',()=>{
     expect(host.querySelector('.workspace-statusbar')?.textContent).toContain('Active revision r2');
     expect(host.querySelector('[data-testid="assembly"]')?.getAttribute('data-embedded')).toBe('true');
   });
-  it.each(['sequence','cem','intent'] as const)('disables workspace and history publication for protected %s state',kind=>{
+  it.each(['sequence','cem','intent'] as const)('offers draft generation and keeps history publication disabled for protected %s state',kind=>{
     const view=structuredClone(fixture) as any;
     view.document.document_sequence=kind==='sequence'?1:0;
     view.snapshots.cem=kind==='cem'?fixture.snapshots.cem:null;
     view.document.generation_intent=kind==='intent'?{manual_models:['pdm'],locked_placements:[]}:null;
-    useProjectStore.setState({document:view,hasUnsavedChanges:false});
+    useProjectStore.setState({document:view,hasUnsavedChanges:false,schematicData:documentSchematicGraph(view)});
+    const submit=vi.spyOn(useJobStore.getState(),'submit').mockResolvedValue();
+    const publish=vi.spyOn(useProjectStore.getState(),'runDesignPipeline').mockResolvedValue();
     act(()=>root.render(<ProjectPage/>));
-    const publish=host.querySelector('[aria-label="Publish unavailable"]') as HTMLButtonElement;
-    expect(publish.disabled).toBe(true);
-    expect(publish.title).toContain('separate Recompute and Publish');
+    const generation=host.querySelector('[aria-label="Recompute panel design"]') as HTMLButtonElement;
+    expect(generation.disabled).toBe(false);
+    act(()=>generation.click());
+    expect(submit).toHaveBeenCalledOnce();
+    expect(useWorkspaceStore.getState().bottomTab).toBe('output');
+    expect(publish).not.toHaveBeenCalled();
     act(()=>Array.from(host.querySelectorAll<HTMLButtonElement>('[aria-label="Application menu"] button')).find(b=>b.textContent==='File')!.click());
     act(()=>Array.from(host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find(b=>b.textContent==='Project & revision history…')!.click());
     const buttons=Array.from(host.querySelectorAll('button')).filter(b=>b.textContent==='Publish unavailable');
-    expect(buttons.length).toBeGreaterThanOrEqual(2);
+    expect(buttons).toHaveLength(1);
     expect(buttons.every(b=>b.disabled)).toBe(true);
     expect(host.textContent).toContain('acceptance changes only the working draft');
   });

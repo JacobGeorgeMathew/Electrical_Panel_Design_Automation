@@ -9,6 +9,19 @@ from app.persistence import models as m
 from sqlalchemy import select
 
 router=APIRouter(prefix='/api/projects/{project_id}',tags=['cad'])
+capability_router=APIRouter(prefix='/api/cad',tags=['cad'])
+
+
+@capability_router.get('/native-capability')
+def native_capability():
+    from app.geometry.native_capability import capability
+    return capability()
+
+
+@capability_router.post('/native-capability/verify')
+def verify_native_capability():
+    from app.geometry.native_capability import capability
+    return capability(force=True)
 
 @router.get('/cad')
 def get_cad_geometry(project_id:str,revision_id:str|None=None,service=Depends(get_service)):
@@ -27,7 +40,7 @@ def artifacts(project_id:str,service=Depends(get_service)):
 
 @router.post('/cad-generation',status_code=202)
 def queue_generation(project_id:str,data:CadJobInput,service=Depends(get_service)):
-    return service.queue_artifact(project_id,data.file_format,data.expected_version)
+    return service.queue_artifact(project_id,data.file_format,data.expected_version,data.revision_id)
 
 @router.get('/cad-generation/{job_id}',response_model=ArtifactView)
 def generation_status(project_id:str,job_id:str,service=Depends(get_service),session=Depends(get_session)):

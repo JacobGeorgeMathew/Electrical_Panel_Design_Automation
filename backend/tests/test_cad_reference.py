@@ -2,6 +2,9 @@
 import math
 import json
 import sys
+import os
+from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -68,3 +71,47 @@ def test_failed_child_retains_logs_and_process_evidence(tmp_path):
     assert report['process_wall_ms'] > 0
     assert (tmp_path / 'export.stdout.log').exists()
     assert (tmp_path / 'export.stderr.log').read_bytes()
+
+
+@pytest.mark.parametrize('kind', ['BOX', 'CYLINDER'])
+@pytest.mark.parametrize('axis', ['identity', 'x', 'z'])
+def test_native_exporter_centre_pivot(kind, axis, tmp_path):
+    """Opt-in native regression, with expected bounds independent of FreeCAD."""
+    runtime = os.environ.get('PANEL_CAD_REFERENCE_RUNTIME')
+    if not runtime:
+        pytest.skip('Pinned native reference runtime not requested')
+    root = os.environ.get('PANEL_CAD_REFERENCE_EVIDENCE')
+    scratch = Path(root).resolve() / (kind + '-' + axis) if root else tmp_path / 'native'
+    scratch.mkdir(parents=True, exist_ok=False)
+    _, pdm = load_reference()
+    pdm.routes = []
+    s = math.sqrt(.5)
+    quaternion = {'identity': [0, 0, 0, 1], 'x': [s, 0, 0, s], 'z': [0, 0, s, s]}[axis]
+    primitive = dict(id='PIVOT', type=kind, position=dict(x=90, y=120, z=30),
+                     dimensions=dict(width=20, height=40, depth=30), radius=4, height=14,
+                     rotation_xyzw=quaternion)
+    extents = ({'identity': [10, 20, 15], 'x': [10, 15, 20], 'z': [20, 10, 15]} if kind == 'BOX'
+               else {'identity': [4, 4, 7], 'x': [4, 7, 4], 'z': [4, 4, 7]})[axis]
+    expected = [v-e for v, e in zip([90, 120, 30], extents)] + [v+e for v, e in zip([90, 120, 30], extents)]
+    with patch.object(CADEngine, 'generate_parametric_geometry', return_value={'primitives': [primitive]}):
+        script = CADEngine().export_freecad_script(pdm)
+    (scratch / 'existing-export.py').write_text(script)
+    (scratch / 'expected.json').write_text(json.dumps({'bounds_mm': expected, 'primitive': primitive}, indent=2))
+    launcher = str(Path(runtime) / 'squashfs-root/AppRun')
+    before = run_child(launcher, 'export', scratch, ['freecadcmd'])
+    after = run_child(launcher, 'reopen', scratch, ['freecadcmd'])
+    assert before['pid'] != after['pid']
+    for report in (before, after):
+        assert report['bounds_mm'] == pytest.approx(expected, abs=.05)
+        assert report['valid'] and report['solid_count'] == 1 and report['step_units_mm']
+    volume = 20*40*30 if kind == 'BOX' else math.pi*4**2*14
+    assert before['volume_mm3'] == pytest.approx(volume, rel=1e-6)
+    assert after['volume_mm3'] == pytest.approx(volume, rel=1e-6)
+
+
+def test_old_queued_python_job_cannot_use_changed_exporter():
+    from app.jobs.worker import export_cad, WorkerFailure
+    _, pdm = load_reference()
+    with pytest.raises(WorkerFailure) as error:
+        export_cad({'format': 'PY', 'pdm': pdm.model_dump()})
+    assert error.value.code == 'GENERATOR_VERSION_UNAVAILABLE'

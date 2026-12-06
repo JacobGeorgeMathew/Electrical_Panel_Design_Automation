@@ -122,7 +122,8 @@ class ChangeInput(InputModel):
     expected_version: int | None = Field(default=None,ge=1)
 
 class CadJobInput(ExpectedVersion):
-    file_format: Literal['GLB','FREECAD_SCRIPT'] = 'GLB'
+    file_format: Literal['GLB','FREECAD_SCRIPT','STEP'] = 'GLB'
+    revision_id: str | None = None
 
 class ArtifactView(BaseModel):
     id: str

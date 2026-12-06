@@ -1,12 +1,13 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Local main window UI and narrow session credential handoff; no renderer shell access",
+  "description": "Local main window UI, desktop launch status and session credential handoff",
   "windows": [
     "main"
   ],
   "permissions": [
     "core:default",
-    "allow-local-session"
+    "allow-local-session",
+    "allow-desktop-launch"
   ]
 }
