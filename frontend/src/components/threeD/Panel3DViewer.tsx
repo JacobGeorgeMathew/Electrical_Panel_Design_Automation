@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { DesignViewport, type DesignViewportHandle } from '../common/DesignViewport';
 import { AssetObject } from './AssetObject';
 import { PanelAssembly, PrimitiveMesh, WireMesh } from './PanelAssembly';
-import { assetUrl } from '../../api/client';
+import { ApiError, assetUrl, fetchAssemblyPreview } from '../../api/client';
 import { Canvas, useThree } from '@react-three/fiber';
 import { OrbitControls, Text, TransformControls } from '@react-three/drei';
 import { useProjectStore } from '../../stores/projectStore';
@@ -16,7 +16,7 @@ import {canEditEngineering} from '../../stores/operationActions';
 import {useCommandStore} from '../../stores/commandStore';
 import {useWorkspaceStore} from '../../stores/workspaceStore';
 import {ViewportCameraControls} from '../workspace/ViewportCameraControls';
-import { PhysicalComponent } from '../../types/pdm';
+import type { PanelPrimitive, PhysicalComponent } from '../../types/pdm';
 import {viewerLabelFont} from './viewerText';
 
 export const ResponsiveCamera: React.FC<{ width: number; height: number; depth: number }> = ({ width, height, depth }) => {
@@ -130,13 +130,34 @@ export const Panel3DViewer: React.FC<{embedded?:boolean}> = ({embedded=false}) =
     setEditorMode, toggleEditorSnap, setEditorGridMm, document,
     toggleComponentVisibility, updateEditorTransform, commitEditorTransform,
     undoEditorTransform, redoEditorTransform, resetEditorDraft, artifacts, setActiveTab, cadJobStatus, designStale,
-    hasUnsavedChanges, currentRevisionId, cadData, viewedRevisionId,
+    hasUnsavedChanges, currentRevisionId, cadData, viewedRevisionId, projectId,
   } = useProjectStore();
 
   const [showArtifact,setShowArtifact] = useState(false);
   const [doorOpen,setDoorOpen] = useState(true);
   const [showCovers,setShowCovers] = useState(false);
   const [showBody,setShowBody] = useState(true);
+  const [assembly, setAssembly] = useState<{key: string; primitives?: PanelPrimitive[]; stale?: boolean} | null>(null);
+  const [assemblyAttempt, setAssemblyAttempt] = useState(0);
+  const workingDraft = !!document && !viewedRevisionId;
+  const savedPdm = workingDraft ? document.snapshots.pdm : null;
+  const pdmHash = savedPdm && (savedPdm.accessories?.length || Object.keys(savedPdm.construction ?? {}).length)
+    ? document?.document.models.pdm?.sha256 : undefined;
+  const assemblyKey = pdmHash ? `${projectId}/${pdmHash}/${assemblyAttempt}` : null;
+  useEffect(() => {
+    if (!pdmHash || !assemblyKey) return;
+    const request = new AbortController();
+    fetchAssemblyPreview(projectId, pdmHash, request.signal).then(({primitives}) => {
+      if (!request.signal.aborted) setAssembly({key: assemblyKey, primitives});
+    }).catch((error: unknown) => {
+      if (!request.signal.aborted) setAssembly({key: assemblyKey,
+        stale: error instanceof ApiError && error.code === 'ASSEMBLY_PREVIEW_STALE'});
+    });
+    return () => request.abort();
+  }, [projectId, pdmHash, assemblyKey]);
+  const workingAssembly = assembly?.key === assemblyKey ? assembly : null;
+  const primitives: PanelPrimitive[] | undefined = workingDraft ? workingAssembly?.primitives : cadData?.primitives;
+  const hasAssembly = primitives?.some(part => part.assembly_group);
   const preview = artifacts.find(a=>a.type==='NATIVE_PREVIEW'&&a.status==='READY') ||
     artifacts.find(a=>a.file_format==='GLB'&&a.status==='READY');
   useEffect(()=>setShowArtifact(false),[currentRevisionId,designStale,editorTransforms]);
@@ -200,9 +221,16 @@ export const Panel3DViewer: React.FC<{embedded?:boolean}> = ({embedded=false}) =
       </div>
 
       <div className={embedded?"viewer-options":"flex flex-wrap items-center gap-3 text-xs text-slate-400"}>
-        <button className="editor-tool" aria-pressed={doorOpen} onClick={()=>{setShowArtifact(false);setDoorOpen(v=>!v);}}>{doorOpen?'Close door':'Open door'}</button>
-        <button className="editor-tool" aria-pressed={showCovers} onClick={()=>{setShowArtifact(false);setShowCovers(v=>!v);}}>{showCovers?'Remove duct covers':'Fit duct covers'}</button>
-        <button className="editor-tool" aria-pressed={showBody} onClick={()=>{setShowArtifact(false);setShowBody(v=>!v);}}>{showBody?'Hide cabinet body':'Show cabinet body'}</button>
+        <button className="editor-tool" disabled={!primitives?.some(part => part.assembly_group === 'DOOR')}
+          aria-pressed={doorOpen} onClick={()=>{setShowArtifact(false);setDoorOpen(v=>!v);}}>{doorOpen?'Close door':'Open door'}</button>
+        <button className="editor-tool" disabled={!primitives?.some(part => part.assembly_group === 'DUCT_COVER')}
+          aria-pressed={showCovers} onClick={()=>{setShowArtifact(false);setShowCovers(v=>!v);}}>{showCovers?'Remove duct covers':'Fit duct covers'}</button>
+        <button className="editor-tool" disabled={!primitives?.some(part => part.assembly_group === 'ENCLOSURE')}
+          aria-pressed={showBody} onClick={()=>{setShowArtifact(false);setShowBody(v=>!v);}}>{showBody?'Hide cabinet body':'Show cabinet body'}</button>
+        {assemblyKey && !workingAssembly && <span role="status">Loading cabinet assembly…</span>}
+        {workingAssembly && !workingAssembly.primitives && <span role="status">{workingAssembly.stale
+          ? 'The saved layout changed. Reopen the project to view its cabinet.'
+          : <>Cabinet assembly could not load. <button className="editor-tool" onClick={() => setAssemblyAttempt(attempt => attempt + 1)}>Retry cabinet preview</button></>}</span>}
         <button className="editor-tool disabled:opacity-40" disabled={!preview?.url || designStale || hasUnsavedChanges || hasDraftEdits}
           onClick={()=>setShowArtifact(v=>!v)}>{showArtifact?'Return to assembly editor':'View saved GLB'}</button>
         <button className="editor-tool disabled:opacity-40" onClick={() => setActiveTab('documentation')}
@@ -256,7 +284,7 @@ export const Panel3DViewer: React.FC<{embedded?:boolean}> = ({embedded=false}) =
             {showArtifact && preview?.url ? <AssetObject url={assetUrl(preview.url)} scale={10}
               onSelect={id=>selectObject(pdm.components.find(c=>c.id===id)?.cem_component_id ||
                 pdm.routes.find(r=>r.id===id)?.conductor_id || id)}/> : <>
-            {cadData?.primitives?.some((p:any)=>p.assembly_group) ? <PanelAssembly pdm={pdm} primitives={cadData.primitives}
+            {primitives && hasAssembly ? <PanelAssembly pdm={pdm} primitives={primitives}
               doorOpen={doorOpen} showCovers={showCovers} showBody={showBody} selectedId={selectedObjectId} onSelect={selectObject}/> : <>
             <mesh position={[encW / 2, encH / 2, encD / 2]}>
               <boxGeometry args={[encW, encH, encD]} />

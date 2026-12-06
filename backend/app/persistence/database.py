@@ -1,6 +1,7 @@
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from app.persistence.config import Settings
+from app.persistence.desktop_profile import SCHEMA_HEAD
 from app.persistence.publication_guards import install_publication_guards
 
 
@@ -16,7 +17,7 @@ class Database:
     def ready(self) -> bool:
         try:
             with self.engine.connect() as conn:
-                return conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0009_engineering_catalog"
+                return conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == SCHEMA_HEAD
         except Exception:
             return False
 

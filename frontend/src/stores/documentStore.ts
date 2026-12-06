@@ -14,8 +14,8 @@ export function documentDraftFingerprint(state: ProjectState) {
 }
 
 export function recomputeAvailability(state: ProjectState) {
-  const reason = !state.document ? 'Open a working document to recompute.'
-    : state.viewedRevisionId ? 'Historical revisions are read-only.'
+  const reason = state.viewedRevisionId ? 'Historical revisions are read-only.'
+    : !state.document ? 'Open a working document to recompute.'
     : state.isLoadingProject || state.isSaving || state.isGenerating ? 'Wait for the current document request.'
     : state.pendingRecovery ? 'Resolve recovery before recomputing.'
     : state.hasUnsavedChanges || Object.keys(state.editorTransforms).length || state.pendingEditorEdit ||
@@ -84,11 +84,12 @@ export function documentStatus(state: ProjectState) {
   const inputsDiffer = !!state.document && Object.entries(state.requirementValues)
     .some(([key,value])=>JSON.stringify(value)!==JSON.stringify(publishedValues[key]));
   const dirtyOutput = state.designStale || overlay || inputsDiffer || (state.document && (!source || source.sha256 !== state.document.content_sha256));
+  const generatedDraft = !!state.document?.snapshots.pdm && !state.document.document.dirty_stages.length && !state.hasUnsavedChanges && !overlay;
   return { readOnly: historical, unsupported, dirtyOutput: !!dirtyOutput,
     saveLabel: historical ? 'Historical read-only' : state.hasUnsavedChanges ? 'Unsaved draft' : 'Saved draft',
     outputLabel: unsupported ? 'Unsupported legacy output · missing saved representations'
       : historical ? `Historical read-only · r${state.currentRevisionNo}`
-      : dirtyOutput ? 'Dirty engineering output · Recompute required before Publish'
+      : dirtyOutput ? (generatedDraft ? 'Working design generated' : 'Working design needs generation or recompute')
       : state.currentRevisionNo ? `Active revision r${state.currentRevisionNo}` : 'No published output' };
 }
 

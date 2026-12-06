@@ -81,7 +81,9 @@ def import_catalog_step(database, assets, model_id, data: bytes, alignment: Impo
                       kernel=KernelPin().model_dump(), schema_version='step-model-1')
     metadata = assets.put(canonical_json(dict(version_id=str(version_id), **definition)), 'json')
     with database.sessions.begin() as session:
-        session.execute(select(m.cad_models.c.id).where(m.cad_models.c.id == identifier(model_id)).with_for_update()).one()
+        # Serialize version allocation without granting UPDATE on catalog identities.
+        lock_key = f'panelstudio:cad-model:{identifier(model_id)}'
+        session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(lock_key, 0))))
         number = session.scalar(select(func.coalesce(func.max(m.cad_model_versions.c.version_no), 0)).where(
             m.cad_model_versions.c.cad_model_id == identifier(model_id))) + 1
         session.execute(insert(m.cad_model_versions).values(id=version_id, cad_model_id=identifier(model_id),

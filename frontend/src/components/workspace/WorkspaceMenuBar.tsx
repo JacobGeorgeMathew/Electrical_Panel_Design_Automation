@@ -4,7 +4,7 @@ import {useProjectStore} from '../../stores/projectStore';
 import type {WorkspaceCommands} from './useWorkspaceCommands';
 const menus:Record<string,(keyof WorkspaceCommands)[]>={
   File:['newProject','openProject','projects','save','close','history','exportProject'],Edit:['undo','redo','deselect','reset'],
-  View:['browser','inspector','bottom','fit','fullscreen','layout'],Design:['requirements','generate','catalog'],
+  View:['browser','inspector','bottom','fit','fullscreen','layout'],Design:['requirements','recompute','catalog'],
   Tools:['select','move','rotate','measure','snap'],Validate:['validateRequirements','validate','report'],
   Export:['exportGLB','exportCAD','exportSTEP','exportProject'],Help:['help','documentation'],
 };

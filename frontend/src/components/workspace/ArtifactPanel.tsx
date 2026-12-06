@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import {ApiError, fetchRevision, startCadJob} from '../../api/client';
+import {ApiError, fetchNativeCadCapability, fetchRevision, startCadJob, type NativeCadCapability} from '../../api/client';
 import {artifactScope, fetchRevisionSchedule, fetchVerifiedArtifact, listArtifacts, managedArtifactPath, type ScheduleFormat} from '../../api/artifacts';
 import {useProjectStore} from '../../stores/projectStore';
 import type {Artifact, DesignPackage} from '../../types/api';
@@ -18,11 +18,33 @@ const message = (error: unknown) => error instanceof ApiError ? `${error.code}: 
 export function ArtifactPanel() {
   const {projectId, viewedRevisionId, currentRevisionId} = useProjectStore();
   const revisionId = viewedRevisionId || currentRevisionId;
-  return revisionId ? <RevisionArtifacts key={`${projectId}:${revisionId}`} projectId={projectId} revisionId={revisionId}/>
-    : <section className="documentation-view"><h1>CAD jobs & documentation</h1><p>No published revision. Save and publish a supported design before exporting.</p></section>;
+  const [native, setNative] = useState<NativeCadCapability | null>(null);
+  const [checking, setChecking] = useState(true);
+  const [nativeError, setNativeError] = useState(false);
+  const [verification, setVerification] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchNativeCadCapability(verification > 0, controller.signal)
+      .then(result => {if (!controller.signal.aborted) setNative(result);})
+      .catch(() => {if (!controller.signal.aborted) setNativeError(true);})
+      .finally(() => {if (!controller.signal.aborted) setChecking(false);});
+    return () => controller.abort();
+  }, [verification]);
+  const nativeStatus = <div>
+    <p role="status">{checking ? 'Checking native CAD…' : nativeError
+      ? 'Could not check native CAD. Retry verification.' : native?.message}
+      {!checking && !nativeError && native?.action && ` ${native.action}`}</p>
+    <button className="workspace-button" disabled={checking} onClick={() => {
+      setChecking(true); setNativeError(false); setVerification(value => value + 1);
+    }}>Verify native CAD</button>
+  </div>;
+  return revisionId ? <RevisionArtifacts key={`${projectId}:${revisionId}`} projectId={projectId} revisionId={revisionId}
+    nativeStatus={nativeStatus} nativeAvailable={!checking && !nativeError && native?.status === 'AVAILABLE'}/>
+    : <section className="documentation-view"><h1>CAD jobs & documentation</h1>{nativeStatus}<p>No published revision. Save and publish a supported design before exporting.</p></section>;
 }
 
-function RevisionArtifacts({projectId, revisionId}: {projectId:string; revisionId:string}) {
+function RevisionArtifacts({projectId, revisionId, nativeStatus, nativeAvailable}:
+    {projectId:string; revisionId:string; nativeStatus:React.ReactNode; nativeAvailable:boolean}) {
   const state = useProjectStore();
   const [design, setDesign] = useState<DesignPackage | null>(null);
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
@@ -101,8 +123,8 @@ function RevisionArtifacts({projectId, revisionId}: {projectId:string; revisionI
     <p>Saved PDM objects in enclosure millimetres. Selection follows stable IDs in the displayed views; objects absent from that PDM cannot be selected.</p>
     <AssemblyHierarchy model={design?.pdm ?? null}/>
     <h2>CAD jobs</h2>
-    <p>STEP uses the pinned native kernel and saved assembly. Kernel availability is checked by the worker; failures appear below with their backend code. GLB is a tessellated preview.</p>
-    <button className="workspace-button" disabled={unavailable || pending || !exactAllowed}
+    {nativeStatus}
+    <button className="workspace-button" disabled={unavailable || pending || !exactAllowed || !nativeAvailable}
       title="Requires complete frozen outputs, a verified compatible assembly, zero saved physical violations and an available native worker."
       onClick={() => requestJob('STEP')}>Request saved revision · STEP</button>
     <button className="workspace-button" disabled={unavailable || pending || !previewAllowed}

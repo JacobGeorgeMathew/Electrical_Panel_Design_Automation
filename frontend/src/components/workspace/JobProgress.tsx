@@ -48,6 +48,8 @@ export function JobProgress() {
         {response.batch && <div className="console-row">
           <button disabled={blocked || !!intent?.applied} onClick={() => void store.apply(projectId)}>Apply recompute proposal</button>
           <span>{intent?.applied ? 'Applied to the working draft. No revision published.' : 'Review the effects before applying. Newer drafts are protected.'}</span>
+          {intent?.applied && state.pdm && !state.viewedRevisionId && state.activeTab !== 'threeD' &&
+            <button onClick={() => state.setActiveTab('threeD')}>Open 3D Assembly</button>}
         </div>}
       </>}
     </>}

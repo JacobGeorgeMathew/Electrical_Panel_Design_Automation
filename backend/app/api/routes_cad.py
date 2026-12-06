@@ -9,6 +9,19 @@ from app.persistence import models as m
 from sqlalchemy import select
 
 router=APIRouter(prefix='/api/projects/{project_id}',tags=['cad'])
+capability_router=APIRouter(prefix='/api/cad',tags=['cad'])
+
+
+@capability_router.get('/native-capability')
+def native_capability():
+    from app.geometry.native_capability import capability
+    return capability()
+
+
+@capability_router.post('/native-capability/verify')
+def verify_native_capability():
+    from app.geometry.native_capability import capability
+    return capability(force=True)
 
 @router.get('/cad')
 def get_cad_geometry(project_id:str,revision_id:str|None=None,service=Depends(get_service)):

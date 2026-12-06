@@ -115,9 +115,10 @@ def main():
     try:
         request = json.loads((scratch/'request.json').read_text())
         pin = request['kernel']
-        if ('.'.join(App.Version()[:3]) != pin['version'] or Part.OCC_VERSION != pin['occt']):
-            raise ValueError('Kernel version')
-        if request['operation'] == 'probe':
+        if ('.'.join(App.Version()[:3]) != pin['version'] or Part.OCC_VERSION != pin['occt']
+                or sys.version_info[:2] != (3, 11)):
+            response = {'error': 'NATIVE_RUNTIME_UNSUPPORTED'}
+        elif request['operation'] == 'probe':
             response = {'kernel': pin, 'valid': True}
         elif request['operation'] == 'assembly':
             assembly = request['assembly']

@@ -1,9 +1,13 @@
-use std::sync::Mutex;
 use tauri::Manager;
-use tauri_plugin_shell::{process::CommandChild, ShellExt};
 
-struct Backend(Mutex<Option<CommandChild>>);
-struct LaunchCredential(Option<String>);
+#[cfg(target_os = "linux")]
+mod desktop;
+#[cfg(target_os = "linux")]
+pub use desktop::{supervise, SUPERVISOR};
+
+#[cfg(target_os = "linux")]
+#[derive(Default)]
+struct Desktop(std::sync::Mutex<Option<desktop::Launch>>);
 
 fn launch_credential() -> Result<String, &'static str> {
     let mut bytes = [0u8; 32];
@@ -23,66 +27,68 @@ fn trusted_window(label: &str, url: &tauri::Url, development: bool) -> bool {
 }
 
 #[tauri::command]
-fn local_session(
-    window: tauri::WebviewWindow,
-    credential: tauri::State<'_, LaunchCredential>,
-) -> Result<Option<String>, &'static str> {
+fn local_session(window: tauri::WebviewWindow) -> Result<Option<String>, &'static str> {
     let url = window.url().map_err(|_| "Local session is unavailable.")?;
     if !trusted_window(window.label(), &url, cfg!(debug_assertions)) {
         return Err("Local session is unavailable.");
     }
-    Ok(credential.0.clone())
+    #[cfg(target_os = "linux")]
+    if !cfg!(debug_assertions) {
+        let state = window.state::<Desktop>();
+        let mut launch = state.0.lock().map_err(|_| "BACKEND_EXITED")?;
+        let launch = launch.as_mut().ok_or("BACKEND_START_FAILED")?;
+        return launch.running().then(|| Some(launch.credential.clone())).ok_or("BACKEND_EXITED");
+    }
+    Ok(None)
+}
+
+#[tauri::command]
+fn desktop_launch(window: tauri::WebviewWindow) -> Result<Option<String>, &'static str> {
+    let url = window.url().map_err(|_| "BACKEND_START_FAILED")?;
+    if !trusted_window(window.label(), &url, cfg!(debug_assertions)) {
+        return Err("BACKEND_START_FAILED");
+    }
+    #[cfg(target_os = "linux")]
+    if !cfg!(debug_assertions) {
+        let state = window.state::<Desktop>();
+        let mut slot = state.0.lock().map_err(|_| "BACKEND_START_FAILED")?;
+        if let Some(launch) = slot.as_mut() {
+            return launch.running().then(|| Some(launch.proof.clone())).ok_or("BACKEND_EXITED");
+        }
+        let directory = window.path().app_data_dir().map_err(|_| "PROFILE_LOCK_UNAVAILABLE")?;
+        match desktop::Launch::start(&directory) {
+            Ok(launch) => {
+                let proof = launch.proof.clone();
+                *slot = Some(launch);
+                return Ok(Some(proof));
+            }
+            Err(error) => {
+                eprintln!("PanelFlow lifecycle: launch rejected code={error}");
+                return Err(error);
+            }
+        }
+    }
+    Ok(None)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
-        .invoke_handler(tauri::generate_handler![local_session])
+        .invoke_handler(tauri::generate_handler![desktop_launch, local_session])
         .setup(|app| {
-            // In dev, run uvicorn yourself with --reload
-            if !cfg!(debug_assertions) {
-                let data_dir = app.path().app_data_dir()?;
-                std::fs::create_dir_all(&data_dir)?;
-                let credential = launch_credential()?;
-
-                let (mut rx, child) = app
-                    .shell()
-                    .sidecar("panel-backend")?
-                    .env("PANEL_LOCAL_MODE", "desktop")
-                    .env("PANEL_LOCAL_LAUNCH_SECRET", &credential)
-                    .args([
-                        "--port", "8731",
-                        "--data-dir", data_dir.to_str().unwrap(),
-                        "--exit-on-stdin-close",
-                    ])
-                    .spawn()?;
-
-                // drain output so the pipe never fills up
-                tauri::async_runtime::spawn(async move {
-                    while let Some(_event) = rx.recv().await {}
-                });
-
-                app.manage(Backend(Mutex::new(Some(child))));
-                app.manage(LaunchCredential(Some(credential)));
-            } else {
-                // Explicit PANEL_LOCAL_MODE=development on the separately run backend.
-                app.manage(LaunchCredential(None));
-            }
+            #[cfg(target_os = "linux")]
+            app.manage(Desktop::default());
             Ok(())
         })
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| {
-            if let tauri::RunEvent::Exit = event {
-                if let Some(state) = app.try_state::<Backend>() {
-                    if let Some(child) = state.0.lock().unwrap().take() {
-                        // Dropping CommandChild closes its sole stdin writer.
-                        // The sidecar then runs ASGI shutdown and reaps workers;
-                        // an immediate kill bypasses that lifecycle.
-                        drop(child);
-                    }
-                }
+            #[cfg(target_os = "linux")]
+            if let tauri::RunEvent::Exit = event
+                && let Some(launch) = app.state::<Desktop>().0.lock().unwrap().take()
+            {
+                launch.shutdown();
             }
         });
 }

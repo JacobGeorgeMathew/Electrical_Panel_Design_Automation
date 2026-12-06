@@ -145,8 +145,8 @@ class JobRepository:
             .returning(m.jobs)).mappings().first()
         return deepcopy(dict(row)) if row else self.get(job_id)
 
-    def recover_expired(self, *, limit=100, kinds=None):
-        """Requeue expired attempts, or fail exhausted ones, in a bounded batch.
+    def recover_expired(self, *, limit=100, kinds=None, safe_to_retry=None):
+        """Requeue expired safe attempts, or fail them, in a bounded batch.
 
         Concurrent recoverers skip locked rows. The token is cleared before any
         retry can be claimed, so a late worker can never complete another attempt.
@@ -164,11 +164,13 @@ class JobRepository:
         recovered = []
         for row in expired:
             exhausted = row['attempts'] >= row['max_attempts']
+            retry = not exhausted and (safe_to_retry is None or safe_to_retry(row))
+            error = ({'code': 'JOB_ATTEMPTS_EXHAUSTED', 'message': 'Job lease expired at the retry limit.'}
+                     if exhausted else {'code': 'JOB_INTERRUPTED', 'message': 'Job was interrupted before completion.'})
             result = self.s.execute(update(m.jobs).where(m.jobs.c.id == row['id']).values(
-                state='FAILED' if exhausted else 'QUEUED', lease_owner=None, lease_token=None,
+                state='QUEUED' if retry else 'FAILED', lease_owner=None, lease_token=None,
                 lease_expires_at=None, updated_at=func.clock_timestamp(),
-                completed_at=func.clock_timestamp() if exhausted else None,
-                error={'code': 'JOB_ATTEMPTS_EXHAUSTED', 'message': 'Job lease expired at the retry limit.'}
-                    if exhausted else null()).returning(m.jobs)).mappings().one()
+                completed_at=None if retry else func.clock_timestamp(),
+                error=null() if retry else error).returning(m.jobs)).mappings().one()
             recovered.append(deepcopy(dict(result)))
         return recovered

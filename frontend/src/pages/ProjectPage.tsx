@@ -81,7 +81,7 @@ export function ProjectPage(){
           {state.activeTab==='threeD'&&<Panel3DViewer embedded/>}
           {state.activeTab==='layout2d'&&<Layout2DViewer embedded/>}
           {state.activeTab==='schematic'&&<SchematicViewer embedded/>}
-          {state.activeTab==='requirements'&&<Questionnaire/>}
+          {state.activeTab==='requirements'&&<Questionnaire generation={commands.recompute} save={commands.save}/>}
           {state.activeTab==='bom'&&<div className="workspace-document-view"><BOMTable/></div>}
           {state.activeTab==='catalog'&&<div className="workspace-document-view"><CatalogBrowser/><p className="library-note">Insert supported electrical devices with an exact catalog version, explicit placement and reviewed server preview. Mechanical catalog definitions remain read-only. <button className="workspace-button" onClick={()=>state.setActiveTab('requirements')}>Edit input requirements</button></p></div>}
           {state.activeTab==='validation'&&<div className="workspace-document-view"><ValidationPanel/></div>}

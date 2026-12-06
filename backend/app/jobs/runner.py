@@ -23,6 +23,7 @@ from app.observability import traced, emit, correlation
 from app.services.design_errors import DesignError
 
 KIND = 'CAD_EXPORT'
+DESKTOP_JOB_KINDS = (KIND, 'RECOMPUTE')
 
 
 @contextmanager
@@ -36,6 +37,13 @@ def transaction(database):
 
 def signature(inputs, intent):
     return content_hash({'inputs': inputs, 'artifact_intent': intent})
+
+
+def safe_to_retry(job):
+    # Recompute publishes a review candidate only. These exports publish
+    # through the fenced attachment transaction, with content-addressed blobs.
+    return job['kind'] == 'RECOMPUTE' or (job['kind'] == KIND
+        and job['inputs'].get('format') in ('GLB', 'PY', 'STEP'))
 
 
 class StageExecutor:
@@ -140,6 +148,7 @@ class JobRunner:
         self.assets = AssetStore(database.settings.asset_root)
         self.budget = budget or Budget()
         self.owner = 'cad-' + uuid4().hex
+        self.draining = Event()
         self.stopping = Event()
         self.thread = None
 
@@ -147,40 +156,49 @@ class JobRunner:
         self.thread = Thread(target=self._loop, name='panel-jobs', daemon=True)
         self.thread.start()
 
-    def shutdown(self, **kwargs):
-        self.stopping.set()
+    def begin_drain(self):
+        self.draining.set()
+
+    def shutdown(self, *, drain=False):
+        self.begin_drain()
+        if not drain:
+            self.stopping.set()
         if self.thread:
             self.thread.join()
 
     def _loop(self):
-        while not self.stopping.is_set():
+        while not self.draining.is_set():
             try:
                 self.run_once()
             except Exception:
                 # Database outages leave the durable lease recoverable. Do not
                 # log driver messages, inputs, credentials or internal paths.
                 emit('runner_unavailable', status='failed', code='RUNNER_UNAVAILABLE')
-            self.stopping.wait(.1)
+            self.draining.wait(.1)
 
     def claim(self):
         with transaction(self.db) as session:
             repo = JobRepository(session)
-            repo.recover_expired(kinds=[KIND, 'RECOMPUTE'])
+            for job in repo.recover_expired(kinds=DESKTOP_JOB_KINDS, safe_to_retry=safe_to_retry):
+                emit('job_recovered', job_id=job['id'], project_id=job['project_id'],
+                     document_id=job['document_id'], code='JOB_INTERRUPTED')
             # Mirror terminal jobs for the existing ArtifactView contract.
-            pending = list(session.scalars(select(m.generated_artifacts.c.id).join(
+            pending = session.execute(select(m.generated_artifacts.c.id, m.jobs.c.error).join(
                 m.jobs, m.jobs.c.id == m.generated_artifacts.c.id).where(
                     m.jobs.c.kind == KIND, m.jobs.c.state.in_(['FAILED', 'CANCELLED']),
-                    m.generated_artifacts.c.generation_status == 'PENDING').limit(100)))
-            if pending:
+                    m.generated_artifacts.c.generation_status == 'PENDING').limit(100)).all()
+            for artifact_id, error in pending:
+                interrupted = error and error.get('code') in ('JOB_INTERRUPTED', 'JOB_ATTEMPTS_EXHAUSTED')
                 session.execute(update(m.generated_artifacts).where(
-                m.generated_artifacts.c.id.in_(pending),
+                    m.generated_artifacts.c.id == artifact_id,
                 m.generated_artifacts.c.id == m.jobs.c.id,
                 m.jobs.c.kind == KIND, m.jobs.c.state.in_(['FAILED', 'CANCELLED']),
                 m.generated_artifacts.c.generation_status == 'PENDING').values(
-                    generation_status='FAILED', error={'code': 'JOB_STOPPED',
-                        'message': 'Export stopped before completion.'},
+                    generation_status='FAILED', error={'code': 'JOB_INTERRUPTED' if interrupted else 'JOB_STOPPED',
+                        'message': 'Export stopped before completion. Previously saved files were retained.'},
                     completed_at=datetime.now(timezone.utc)))
-            return repo.claim(self.owner, lease_seconds=30, kinds=[KIND, 'RECOMPUTE'])
+            if not self.draining.is_set():
+                return repo.claim(self.owner, lease_seconds=30, kinds=DESKTOP_JOB_KINDS)
 
     def run_once(self):
         job = self.claim()

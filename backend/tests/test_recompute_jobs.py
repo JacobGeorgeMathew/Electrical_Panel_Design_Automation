@@ -103,6 +103,8 @@ def test_recompute_completion_does_not_attach_after_base_or_lease_changes(api, p
     current = DocumentService(db).load(key)
     assert current.snapshots == base.snapshots
     assert checked(api.get(f'/api/projects/{key}/revisions')) == []
+    with db.sessions.begin() as session:
+        JobRepository(session).cancel(job['id'])
 
 
 def test_live_stage_progress_and_failure_are_scoped_to_the_parent_attempt(api, postgres_database, monkeypatch):

@@ -356,6 +356,8 @@ class ProjectService:
                 portable=portable.get('outputs',{}).get('DOCUMENT',{}).get('snapshot',{}).get('portable_source')
         from app.geometry.step_export import rebind_assembly
         assembly=rebind_assembly(assembly,result['pdm'],result['revision_id'],original_pdm)
+        from app.geometry.native_capability import require_available
+        require_available()
         with self.db.sessions.begin() as session:
             project=ProjectRepository(session).check_version(key,expected_version)
             source=DocumentRepository(session).load(project)

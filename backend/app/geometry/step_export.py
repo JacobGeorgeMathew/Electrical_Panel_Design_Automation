@@ -60,15 +60,15 @@ def compare_reopened(assembly, exported, reopened, step):
         raise WorkerFailure('STEP_REOPEN_MISMATCH') from None
 
 
-def export_assembly_bounded_input(raw):
+def export_assembly_bounded_input(raw, *, launcher=None):
     """Trusted worker callable: no database or output publication inside it."""
     from app.geometry.native_worker import native_execute
     from app.geometry.tessellation import native_glb
     assembly = AssemblyInput.model_validate(raw)
     output = native_execute(dict(operation='assembly', kernel=assembly.kernel.model_dump(),
-                                 assembly=assembly.model_dump(mode='json')))
+                                 assembly=assembly.model_dump(mode='json')), launcher=launcher)
     step = output['files']['model.step']
-    reopened = native_execute(dict(operation='reopen', kernel=assembly.kernel.model_dump()), step)
+    reopened = native_execute(dict(operation='reopen', kernel=assembly.kernel.model_dump()), step, launcher=launcher)
     compare_reopened(assembly, output['report'], reopened['report'], step)
     preview = native_glb(assembly, json.loads(output['files']['preview.json']))
     verification = dict(schema_version='step-verification-1', generator=VERSION,

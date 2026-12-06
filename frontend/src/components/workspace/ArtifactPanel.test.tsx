@@ -8,8 +8,9 @@ import {useSelectionStore} from '../../stores/selectionStore';
 import {ApiError} from '../../api/client';
 import {ArtifactPanel} from './ArtifactPanel';
 import {AssemblyHierarchy} from './AssemblyHierarchy';
-const api = vi.hoisted(() => ({fetchRevision:vi.fn(), listArtifacts:vi.fn(), startCadJob:vi.fn(), fetchVerifiedArtifact:vi.fn(), fetchRevisionSchedule:vi.fn(), downloadFile:vi.fn()}));
-vi.mock('../../api/client', async original => ({...await original<typeof import('../../api/client')>(), fetchRevision:api.fetchRevision, startCadJob:api.startCadJob}));
+const api = vi.hoisted(() => ({fetchRevision:vi.fn(), listArtifacts:vi.fn(), startCadJob:vi.fn(), fetchVerifiedArtifact:vi.fn(), fetchRevisionSchedule:vi.fn(), downloadFile:vi.fn(), fetchNativeCadCapability:vi.fn()}));
+vi.mock('../../api/client', async original => ({...await original<typeof import('../../api/client')>(), fetchRevision:api.fetchRevision,
+  startCadJob:api.startCadJob, fetchNativeCadCapability:api.fetchNativeCadCapability}));
 vi.mock('../../api/artifacts', async original => ({...await original<typeof import('../../api/artifacts')>(), listArtifacts:api.listArtifacts, fetchVerifiedArtifact:api.fetchVerifiedArtifact, fetchRevisionSchedule:api.fetchRevisionSchedule}));
 vi.mock('./useWorkspaceCommands', () => ({downloadFile:api.downloadFile}));
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -34,6 +35,7 @@ beforeEach(() => {
   api.listArtifacts.mockResolvedValue([asset()]);
   api.fetchVerifiedArtifact.mockResolvedValue(new Blob(['verified bytes']));
   api.fetchRevisionSchedule.mockResolvedValue(new Blob(['saved schedule']));
+  api.fetchNativeCadCapability.mockResolvedValue({status:'AVAILABLE', code:'NATIVE_READY', message:'Native STEP export is available.', action:''});
   api.startCadJob.mockResolvedValue({id:'J1', project_revision_id:'R1', status:'PENDING'});
 });
 afterEach(() => {act(() => root.unmount()); host.remove(); vi.useRealTimers(); vi.restoreAllMocks();});
@@ -106,6 +108,19 @@ describe('revision artifacts and hierarchy', () => {
     await click('Download CAD_ASSEMBLY · JSON');
     expect(host.querySelector('[role="alert"]')?.textContent).toContain('ASSET_CORRUPT');
     expect(api.downloadFile).not.toHaveBeenCalled();
+  });
+  it('disables new STEP while the runtime is damaged and keeps saved downloads and GLB available', async () => {
+    api.listArtifacts.mockResolvedValue([asset(), asset({id:'STEP', type:'NATIVE_STEP', file_format:'STEP', url:'/api/artifacts/STEP/content'})]);
+    api.fetchNativeCadCapability.mockResolvedValueOnce({status:'DAMAGED', code:'NATIVE_RUNTIME_DAMAGED',
+      message:'Runtime verification failed.', action:'Reinstall the pinned runtime.'});
+    await render();
+    expect(host.textContent).toContain('Reinstall the pinned runtime.');
+    expect(button('Request saved revision · STEP').disabled).toBe(true);
+    expect(button('Request saved revision · GLB preview').disabled).toBe(false);
+    expect(button('Download NATIVE_STEP · STEP').disabled).toBe(false);
+    await click('Verify native CAD');
+    expect(api.fetchNativeCadCapability).toHaveBeenLastCalledWith(true, expect.any(AbortSignal));
+    expect(button('Request saved revision · STEP').disabled).toBe(false);
   });
   it('uses explicit revision schedules and includes provisional limits', async () => {
     await render(); await click('Provisional wire cuts · CSV');

@@ -94,6 +94,11 @@ const bridge = {
     return camera ? {position: camera.position.toArray(), quaternion: camera.quaternion.toArray(),
       distance: target ? camera.position.distanceTo(target) : null} : null;
   },
+  assemblyPartPosition: (id: string) => {
+    const scene = _roots.get(document.querySelector('canvas')!)?.store.getState().scene;
+    const part = scene?.getObjectByName(id);
+    return part?.children.some(child => 'isMesh' in child) ? part.getWorldPosition(new Vector3()).toArray() : null;
+  },
   // Deliberate fault injection for the acceptance oracle: move only the actual
   // Three.js object, bypassing gestures/stores/HTTP. Never used by a positive test.
   shiftMeshOnly: (deltaMm: number) => {

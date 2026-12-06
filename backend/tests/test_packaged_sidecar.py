@@ -18,13 +18,13 @@ from tests.test_postgres import create
 
 
 @contextmanager
-def running_sidecar(database, directory):
+def running_sidecar(database, directory, *, managed_runtime=False):
     configured=os.environ.get('PANEL_PACKAGED_SIDECAR')
     if not configured:
         pytest.skip('Set PANEL_PACKAGED_SIDECAR to the newly built Linux sidecar')
     binary=Path(configured).resolve()
     assert binary.is_file()
-    directory.mkdir()
+    directory.mkdir(exist_ok=managed_runtime)
     # Share only this fixture's managed assets, never the user's application data.
     (directory/'assets').symlink_to(database.settings.asset_root, target_is_directory=True)
     with socket.socket() as probe:
@@ -32,6 +32,8 @@ def running_sidecar(database, directory):
         port=probe.getsockname()[1]
     env={k:v for k,v in os.environ.items() if k in (
         'PATH','LANG','LC_ALL','TZ','PGUSER','PGHOST','PGPORT','PGPASSWORD','PGPASSFILE','PANEL_NATIVE_RUNTIME')}
+    if managed_runtime:
+        env.pop('PANEL_NATIVE_RUNTIME', None)
     env.update(DATABASE_URL=database.settings.url.render_as_string(hide_password=False),
                PANEL_LOCAL_MODE='development')
     with (directory/'process.log').open('wb') as stream:
@@ -68,6 +70,74 @@ def running_sidecar(database, directory):
                 (target/'binary-sha256.txt').write_text(hashlib.sha256(binary.read_bytes()).hexdigest())
 
 
+def test_final_appimage_provisions_native_cad_and_enforces_capability(api, postgres_database, tmp_path):
+    appimage = os.environ.get('PANEL_PART2B_APPIMAGE')
+    archive = os.environ.get('PANEL_PART2B_FREECAD_ARCHIVE')
+    if not appimage or not archive:
+        pytest.skip('Set the final AppImage and official FreeCAD archive to verify managed native CAD.')
+    api.app.state.cad_executor.shutdown()
+    project = create(api)
+    service = ProjectService(postgres_database)
+    saved = seed_native_revision(service, project['id'], project['lock_version'], 4)
+    head = seed_native_revision(service, project['id'], saved['lock_version'], 5)
+    directory = tmp_path/'managed-profile'
+    path = '/api/projects/'+project['id']
+    request = dict(file_format='STEP', revision_id=saved['revision_id'], expected_version=head['lock_version'])
+    with running_sidecar(postgres_database, directory, managed_runtime=True) as (_, client):
+        missing = client.get('/api/cad/native-capability')
+        assert missing.json()['status'] == 'UNAVAILABLE'
+        refused = client.post(path+'/cad-generation', json=request)
+        assert refused.status_code == 503 and refused.json()['error']['code'] == 'NATIVE_RUNTIME_MISSING'
+        assert not any(item['type'] == 'NATIVE_STEP' for item in client.get(path+'/artifacts').json())
+        glb = next(item for item in saved['artifacts'] if item['file_format'] == 'GLB')
+        assert hashlib.sha256(client.get(glb['url']).content).hexdigest() == glb['sha256']
+
+        for args in (['install', archive], ['verify']):
+            invocation = subprocess.run([appimage, '--appimage-extract-and-run', 'cad', *args,
+                                         '--data-dir', str(directory)], cwd=tmp_path,
+                                        capture_output=True, text=True, timeout=250)
+            assert invocation.returncode == 0, invocation.stdout + invocation.stderr
+            report = json.loads(invocation.stdout)
+            assert report['status'] == 'AVAILABLE'
+            assert report['probe']['export_pid'] != report['probe']['reopen_pid']
+            assert report['probe']['bounds_mm'] == [0, 0, 0, 20, 30, 40]
+            assert report['probe']['volume_mm3'] == 24000 and report['probe']['units'] == 'mm'
+        assert client.get('/api/cad/native-capability', timeout=65).json()['status'] == 'AVAILABLE'
+        verified = client.post('/api/cad/native-capability/verify', timeout=65)
+        assert verified.status_code == 200 and verified.json()['status'] == 'AVAILABLE'
+        outputs = []
+        for revision, expected_solids in ((saved, 896), (head, 908)):
+            submitted = client.post(path+'/cad-generation', json=request | {'revision_id': revision['revision_id']})
+            assert submitted.status_code == 202, submitted.text
+            url = path+'/cad-generation/'+submitted.json()['id']
+            deadline = time.monotonic()+120
+            while time.monotonic() < deadline:
+                artifact = client.get(url).json()
+                if artifact['status'] != 'PENDING':
+                    break
+                time.sleep(.2)
+            assert artifact['status'] == 'READY', artifact
+            step = client.get(artifact['url']).content
+            assert hashlib.sha256(step).hexdigest() == artifact['sha256']
+            view = client.get(path+'/revisions/'+revision['revision_id']).json()
+            proof = next(item for item in view['artifacts'] if item['type'] == 'NATIVE_VERIFICATION')
+            report = client.get(proof['url']).json()
+            assert report['geometry_quality'] == 'PASS' and report['units'] == 'mm'
+            assert report['reopen']['valid'] and report['reopen']['solid_count'] == expected_solids
+            assert len(report['reopen']['occurrences']) == expected_solids
+            assert report['reopen']['pid'] != report['export']['pid']
+            assert report['step_sha256'] == artifact['sha256']
+            outputs.append((artifact['url'], step))
+
+        # Alter only this disposable installation. An already saved STEP remains usable.
+        command = directory/'native-cad/active/squashfs-root/usr/bin/freecadcmd'
+        command.chmod(0o400)
+        assert client.get('/api/cad/native-capability').json()['status'] == 'DAMAGED'
+        assert client.post(path+'/cad-generation', json=request).status_code == 503
+        for url, step in outputs:
+            assert client.get(url).content == step
+
+
 def test_packaged_sidecar_native_export_and_saved_reopen(api,postgres_database,tmp_path):
     if not os.environ.get('PANEL_PACKAGED_SIDECAR'):pytest.skip('Packaged sidecar not requested')
     if not os.environ.get('PANEL_NATIVE_RUNTIME'):pytest.skip('Pinned native runtime required')
@@ -76,6 +146,7 @@ def test_packaged_sidecar_native_export_and_saved_reopen(api,postgres_database,t
     service=ProjectService(postgres_database)
     saved=seed_native_revision(service,project['id'],project['lock_version'],4)
     with running_sidecar(postgres_database,tmp_path/'native') as (_,client):
+        assert client.get('/api/cad/native-capability', timeout=65).json()['status']=='AVAILABLE'
         path='/api/projects/'+project['id']
         response=client.post(path+'/cad-generation',json=dict(file_format='STEP',
             revision_id=saved['revision_id'],expected_version=saved['lock_version']))

@@ -434,6 +434,13 @@ design_rules = Table('design_rules', metadata,
     UniqueConstraint(*['code'], name='design_rules_code_key'),
 )
 
+desktop_profile_binding = Table('desktop_profile_binding', metadata,
+    Column('singleton', BOOLEAN(), primary_key=True, nullable=False, server_default=text('true')),
+    Column('profile_id', UUID(), nullable=False),
+    Column('ready_schema', TEXT(), nullable=True),
+    CheckConstraint('singleton', name='ck_desktop_profile_singleton'),
+)
+
 document_operations = Table('document_operations', metadata,
     Column('project_id', UUID(), primary_key=True, nullable=False),
     Column('sequence', BIGINT(), primary_key=True, nullable=False),
@@ -1401,6 +1408,9 @@ class DesignRuleVersions(Base):
 
 class DesignRules(Base):
     __table__ = design_rules
+
+class DesktopProfileBinding(Base):
+    __table__ = desktop_profile_binding
 
 class DocumentOperations(Base):
     __table__ = document_operations

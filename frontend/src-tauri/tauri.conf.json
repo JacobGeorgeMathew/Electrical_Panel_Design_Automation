@@ -7,7 +7,7 @@
     "frontendDist": "../dist",
     "devUrl": "http://localhost:3000",
     "beforeDevCommand": "npm run dev",
-    "beforeBuildCommand": "npm run build"
+    "beforeBuildCommand": "../backend/.venv/bin/python ../backend/tools/build_linux_release.py --check-stage && npm run build"
   },
   "app": {
     "windows": [

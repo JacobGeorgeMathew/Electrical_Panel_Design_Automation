@@ -22,7 +22,7 @@ export function WireMesh({route,draft,highlighted,dimmed,onSelect}:{route:WireRo
 export function PrimitiveMesh({primitive:p,selected=false,onSelect}:{primitive:PanelPrimitive;selected?:boolean;onSelect?:(id:string)=>void}){
   const s=.01;
   if(p.type!=='BOX'&&p.type!=='CYLINDER')return null;
-  return <group position={[p.position.x*s,p.position.y*s,p.position.z*s]} quaternion={p.rotation_xyzw}>
+  return <group name={p.id} position={[p.position.x*s,p.position.y*s,p.position.z*s]} quaternion={p.rotation_xyzw}>
     <mesh rotation={p.type==='CYLINDER'?[Math.PI/2,0,0]:[0,0,0]} onClick={event=>{if(onSelect&&p.object_id){event.stopPropagation();onSelect(p.object_id);}}}>
       {p.type==='CYLINDER'?<cylinderGeometry args={[(p.radius||1)*s,(p.radius||1)*s,(p.height||1)*s,12]}/>:<boxGeometry args={[p.dimensions!.width*s,p.dimensions!.height*s,p.dimensions!.depth*s]}/>}
       <meshStandardMaterial color={selected?'#60A5FA':p.color} metalness={.35} roughness={.55}/>

@@ -1,6 +1,9 @@
 """Bounded process failures and PostgreSQL publication races."""
 from datetime import timedelta
 import os
+from pathlib import Path
+import subprocess
+import sys
 import time
 
 import pytest
@@ -25,6 +28,13 @@ def crash():
 
 def secret_error():
     raise RuntimeError('postgres://secret:password@private /private/path')
+
+
+def crash_with_owned_child(marker):
+    program = 'import time; time.sleep(20)'
+    child = subprocess.Popen([sys.executable, '-c', program])
+    Path(marker).write_text(str(child.pid))
+    os._exit(5)
 
 
 def too_large():
@@ -71,6 +81,24 @@ def test_cancellation_kills_work_and_slot_is_reusable():
     assert run_bounded(abs, -2) == 2
 
 
+def test_worker_crash_stops_its_child_process_group(tmp_path):
+    marker = tmp_path/'owned-child'
+    with pytest.raises(WorkerFailure) as error:
+        run_bounded(crash_with_owned_child, str(marker))
+    assert error.value.code == 'WORKER_CRASHED'
+    status = Path('/proc')/marker.read_text()/'status'
+    deadline = time.monotonic()+2
+    while time.monotonic() < deadline:
+        try:
+            if any(line.startswith('State:\tZ') for line in status.read_text().splitlines()):
+                break
+        except FileNotFoundError:
+            break
+        time.sleep(.02)
+    else:
+        pytest.fail('The worker left an owned child running')
+
+
 def queued(db, api):
     from tests.historical_publication import historical_design
     project = create(api)
@@ -78,7 +106,8 @@ def queued(db, api):
     service = ProjectService(db, executor=object())
     artifact = service.queue_artifact(project['id'], 'GLB', revision['lock_version'])
     runner = JobRunner(db)
-    job = runner.claim()
+    with db.sessions.begin() as session:
+        job = JobRepository(session).claim(runner.owner, job_id=artifact['id'], lease_seconds=30)
     assert str(job['id']) == artifact['id']
     file = service.assets.put(b'controlled worker result', 'glb')
     return service, runner, job, file, revision
@@ -120,6 +149,9 @@ def test_late_worker_cannot_attach(postgres_database, api, change):
         assert row['generation_status'] != 'READY'
         assert row['storage_key'] is None
     assert service.load_revision(str(job['project_id']), revision['revision_id'])['cem'] == revision['cem']
+    # Keep a deliberately expired job from the shared fixture out of the next case.
+    with db.sessions.begin() as session:
+        JobRepository(session).cancel(job['id'])
 
 
 def test_crash_after_blob_retry_accepts_exactly_once(postgres_database, api):
@@ -144,6 +176,61 @@ def test_crash_after_blob_retry_accepts_exactly_once(postgres_database, api):
         assert session.scalar(select(func.count()).select_from(m.generated_artifacts).where(
             m.generated_artifacts.c.id == old['id'], m.generated_artifacts.c.generation_status == 'READY')) == 1
         assert JobRepository(session).get(old['id'])['state'] == 'SUCCEEDED'
+
+
+def test_publication_disconnect_rolls_back_artifact_and_job_together(postgres_database, api, monkeypatch):
+    api.app.state.cad_executor.shutdown()
+    db = postgres_database
+    service, runner, job, file, revision = queued(db, api)
+    original = service.load_revision(str(job['project_id']), revision['revision_id'])['output_manifest']
+    succeed = JobRepository.succeed
+
+    def disconnect(repository, *args, **kwargs):
+        succeed(repository, *args, **kwargs)
+        repository.s.connection().invalidate()
+        raise ConnectionError('Injected before publication COMMIT')
+
+    with monkeypatch.context() as fault:
+        fault.setattr(JobRepository, 'succeed', disconnect)
+        with pytest.raises(ConnectionError, match='Injected'):
+            runner.complete(job, file)
+    with db.sessions.begin() as session:
+        row = session.execute(select(m.generated_artifacts).where(
+            m.generated_artifacts.c.id == job['id'])).mappings().one()
+        assert row['generation_status'] == 'PENDING' and row['storage_key'] is None
+        assert JobRepository(session).get(job['id'])['lease_token'] == job['lease_token']
+        session.execute(update(m.jobs).where(m.jobs.c.id == job['id']).values(
+            lease_expires_at=func.clock_timestamp()-timedelta(seconds=1)))
+    replacement = runner.claim()
+    assert replacement['lease_token'] != job['lease_token']
+    with pytest.raises(PersistenceError, match='lease is no longer active'):
+        runner.complete(job, file)
+    assert runner.complete(replacement, file)
+    assert service.load_revision(str(job['project_id']), revision['revision_id'])['output_manifest'] == original
+
+
+def test_expired_unknown_export_intent_is_interrupted_without_retry(postgres_database, api):
+    from app.jobs.runner import signature
+    api.app.state.cad_executor.shutdown()
+    db = postgres_database
+    _, runner, job, _, _ = queued(db, api)
+    intent = {'format': 'FUTURE_UNREVIEWED_EXPORT'}
+    inputs = dict(job['inputs'], format=intent['format'])
+    with db.sessions.begin() as session:
+        repo = JobRepository(session)
+        repo.cancel(job['id'])
+        unsafe = repo.enqueue(execution_key=job['execution_key']+':unknown', project_id=job['project_id'],
+            document_id=job['document_id'], base_sequence=job['base_sequence'], kind=job['kind'],
+            revision_id=job['revision_id'], input_signature=signature(inputs, intent),
+            inputs=inputs, artifact_intent=intent)
+        repo.claim(runner.owner, job_id=unsafe['id'])
+        session.execute(update(m.jobs).where(m.jobs.c.id == unsafe['id']).values(
+            lease_expires_at=func.clock_timestamp()-timedelta(seconds=1)))
+    assert runner.claim() is None
+    with db.sessions() as session:
+        recovered = JobRepository(session).get(unsafe['id'])
+        assert recovered['attempts'] == 1 and recovered['state'] == 'FAILED'
+        assert recovered['lease_token'] is None and recovered['error']['code'] == 'JOB_INTERRUPTED'
 
 
 @pytest.mark.parametrize('change', ['cancel', 'reclaim', 'sequence'])

@@ -28,8 +28,8 @@ export function LoadingPage({error, apiBase, onRetry}: LoadingPageProps) {
           <BoltLoader className="startup-bolt" animated={!error} />
           {error ? (
             <div>
-              <h2>Could not reach the design API</h2>
-              <p role="alert">{error} Start the required service or apply migrations, then retry.</p>
+              <h2>Could not open the workspace</h2>
+              <p role="alert">{error}</p>
               {apiBase && <p className="startup-api">Configured API: <code>{apiBase}</code></p>}
               <button type="button" onClick={onRetry}>Retry connection <span aria-hidden="true">↗</span></button>
             </div>

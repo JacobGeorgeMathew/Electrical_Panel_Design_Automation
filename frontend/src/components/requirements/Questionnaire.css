@@ -1,6 +1,5 @@
 .requirements-generation-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 174px; }
 .requirements-generation-button .bolt-loader { width: 17px; height: 21px; color: #e4d6ff; }
-.requirements-generation-status { font-size: 11px; color: #b8a8d2; }
 .load-schedule input, .load-schedule select { color: #e2e8f0; background: #020617; border: 1px solid #334155; border-radius: 4px; padding: 4px 6px; max-width: 100%; }
 .load-schedule button { border: 1px solid #334155; border-radius: 4px; padding: 4px 8px; margin: 4px; }
 .load-schedule button:disabled, .load-schedule input:disabled, .load-schedule select:disabled { opacity: .5; }

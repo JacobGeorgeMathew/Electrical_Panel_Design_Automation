@@ -22,6 +22,12 @@ vi.mock('@react-three/drei', () => ({ OrbitControls: () => null, Line: () => nul
 
 import { Panel3DViewer, ResponsiveCamera } from './Panel3DViewer';
 import { useProjectStore } from '../../stores/projectStore';
+import { fetchAssemblyPreview } from '../../api/client';
+import fixture from '../../types/fixtures/document-v1.json';
+import type {DocumentView} from '../../types/document';
+
+vi.mock('../../api/client', async original => ({...await original<typeof import('../../api/client')>(),
+  fetchAssemblyPreview: vi.fn()}));
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -37,6 +43,7 @@ describe('Panel3DViewer sizing', () => {
     host = document.createElement('div');
     document.body.append(host);
     root = createRoot(host);
+    vi.mocked(fetchAssemblyPreview).mockReset();
     useProjectStore.setState({
       pdm: { enclosure_width: 600, enclosure_height: 800, enclosure_depth: 300, rails: [], components: [{
         id: 'PDM-QF001', cem_component_id: 'QF001', name: 'Feeder breaker', category: 'MCB',
@@ -44,6 +51,7 @@ describe('Panel3DViewer sizing', () => {
         rail_id: 'RAIL-01', zone_name: 'DISTRIBUTION', heat_loss_watts: 1, cad_model: 'demo', color_hex: '#3B82F6', terminals: [],
       }], routes: [], mounting_plate_x: 0, mounting_plate_y: 0, mounting_plate_z: 0 } as any,
       selectedObjectId: null, hoveredObjectId: null, explodedView: false, wireVisibility: true,
+      document: null, viewedRevisionId: null, projectId: 'P', cadData: null,
       toggleExplodedView: vi.fn(), toggleWireVisibility: vi.fn(),
     });
   });
@@ -97,14 +105,23 @@ describe('Panel3DViewer sizing', () => {
     expect(useProjectStore.getState().editorHiddenComponentIds).toContain('QF001');
   });
 
-  it('opens the door, removes covers and inspects persisted duct fill',()=>{
+  it('loads cabinet controls for the saved working PDM and inspects persisted duct fill',async()=>{
     useProjectStore.setState({pdm:{...useProjectStore.getState().pdm!,ducts:[{
       id:'DUCT-LEFT',label:'Left vertical wiring duct',x:20,y:20,z:30,width:40,height:700,depth:60,
       catalog_id:'WIRE_DUCT_40_60',orientation:'VERTICAL',wall_mm:2,capacity_pct:12.5,max_fill_pct:40,
       wire_area_mm2:250,usable_area_mm2:2000,route_ids:['R1','R2']
     }],accessories:[{id:'DOOR',catalog_id:'PANEL_DOOR_STEEL',name:'Hinged steel door',category:'DOOR',
       parent_id:'ENCLOSURE',position:{x:3,y:3,z:303},width:594,height:794,depth:18,material:'Steel',color_hex:'#CBD5E1',parameters:{}}]}});
-    act(()=>root.render(<Panel3DViewer/>));
+    const view = structuredClone(fixture) as unknown as DocumentView;
+    view.snapshots.pdm!.accessories = useProjectStore.getState().pdm!.accessories!.map(part => ({
+      ...part, component_version_id: part.component_version_id ?? null,
+    }));
+    useProjectStore.setState({document:view});
+    vi.mocked(fetchAssemblyPreview).mockResolvedValue({primitives:['ENCLOSURE','DOOR','DUCT_COVER'].map(group => ({
+      id:group, name:group, type:'BOX', position:{x:0,y:0,z:0}, color:'#ffffff', assembly_group:group,
+    }))});
+    await act(async()=>root.render(<Panel3DViewer/>));
+    expect(fetchAssemblyPreview).toHaveBeenCalledWith('P', view.document.models.pdm!.sha256, expect.any(AbortSignal));
     const button=(text:string)=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent?.includes(text))!;
     expect(button('Close door').getAttribute('aria-pressed')).toBe('true');
     act(()=>button('Close door').click());
@@ -114,5 +131,15 @@ describe('Panel3DViewer sizing', () => {
     act(()=>button('Left vertical wiring duct').click());
     expect(useProjectStore.getState().selectedObjectId).toBe('DUCT-LEFT');
     expect(host.querySelector('[aria-label="Properties inspector"]')?.textContent).toContain('12.5% / 40%');
+  });
+
+  it('keeps historical cabinet geometry bound to the selected revision', async () => {
+    const view = structuredClone(fixture) as unknown as DocumentView;
+    view.snapshots.pdm!.construction = {sheet_mm: 1.5};
+    useProjectStore.setState({document:view, viewedRevisionId:'R1', cadData:{primitives:[{assembly_group:'DOOR'}]}});
+    await act(async()=>root.render(<Panel3DViewer/>));
+    expect(fetchAssemblyPreview).not.toHaveBeenCalled();
+    const button = Array.from(host.querySelectorAll('button')).find(b=>b.textContent==='Close door')!;
+    expect(button.disabled).toBe(false);
   });
 });

@@ -3,7 +3,6 @@
 The deployment config selects the supplied runtime; requests cannot select code,
 executables, paths, resource budgets or Python expressions.
 """
-import hashlib
 import json
 import logging
 import os
@@ -14,36 +13,15 @@ import re
 import time
 
 from app.jobs.worker import Budget, WorkerFailure, run_bounded
+from app.geometry.native_runtime import resolve_runtime
 from app.models.cad_document import KernelPin
 from app.services.design_errors import DesignError
 
-ARCHIVE = 'FreeCAD_1.0.2-conda-Linux-x86_64-py311.AppImage'
-PINNED_FILES = {
-    ARCHIVE: KernelPin().archive_sha256,
-    'squashfs-root/AppRun': '494eae855763bd526099415b9fa9128c6d2240bf079b9cc4428d2fcfc882d8c1',
-    'squashfs-root/usr/bin/freecadcmd': '7f642d5b0acc4d3dce8259cb5f82c444e6dc9aaa99ca191d543b5dd01e9002d0',
-}
-
-
 def runtime_launcher():
-    configured = os.environ.get('PANEL_NATIVE_RUNTIME')
-    if not configured:
-        raise WorkerFailure('NATIVE_RUNTIME_MISSING')
-    root = Path(configured)
-    try:
-        for name, expected in PINNED_FILES.items():
-            with (root / name).open('rb') as stream:
-                if hashlib.file_digest(stream, 'sha256').hexdigest() != expected:
-                    raise WorkerFailure('NATIVE_RUNTIME_PIN_MISMATCH')
-        launcher = root / 'squashfs-root/AppRun'
-        if not launcher.is_absolute() or not os.access(launcher, os.X_OK):
-            raise WorkerFailure('NATIVE_RUNTIME_MISSING')
-        return launcher
-    except OSError:
-        raise WorkerFailure('NATIVE_RUNTIME_MISSING') from None
+    return resolve_runtime()[0]
 
 
-def native_execute(request: dict, step_bytes: bytes | None = None):
+def native_execute(request: dict, step_bytes: bytes | None = None, *, launcher=None):
     """Call only inside run_bounded (including the durable CAD job worker).
 
     Native descendants inherit its CPU/AS/file limits and process group. The
@@ -67,10 +45,12 @@ def native_execute(request: dict, step_bytes: bytes | None = None):
         request = dict(operation='reopen', kernel=KernelPin().model_dump())
     elif request.get('operation') != 'probe':
         raise WorkerFailure('NATIVE_INPUT_INVALID')
-    launcher = runtime_launcher()
+    launcher = launcher if launcher is not None else runtime_launcher()
     # Do not inherit database URLs, tokens, Python paths or user preferences.
-    env = {k: os.environ[k] for k in ('PATH', 'LANG', 'LC_ALL', 'TZ') if k in os.environ}
+    env = {k: os.environ[k] for k in ('LANG', 'LC_ALL', 'TZ') if k in os.environ}
+    env['PATH'] = os.defpath
     env['QT_QPA_PLATFORM'] = 'offscreen'
+    env['PYTHONDONTWRITEBYTECODE'] = '1'
     entry = Path(__file__).with_name('native_entry.py')
     with tempfile.TemporaryDirectory(prefix='panel-native-') as directory:
         scratch = Path(directory)
@@ -92,12 +72,13 @@ def native_execute(request: dict, step_bytes: bytes | None = None):
         except OSError:
             raise WorkerFailure('NATIVE_LAUNCH_FAILED') from None
         if process.returncode:
-            diagnostic = (scratch/'stderr.log').read_bytes()[:4096].decode('utf-8', errors='replace')
-            diagnostic = re.sub(r'/[^\s\x00\'\"<>]+', '<path>', diagnostic)
-            logging.getLogger(__name__).warning('Native startup exit=%s diagnostic=%s', process.returncode, diagnostic)
-            sizes={name:(scratch/name).stat().st_size for name in ('model.step','preview.json') if (scratch/name).is_file()}
-            logging.getLogger(__name__).warning('Native output sizes=%s',sizes)
-            raise WorkerFailure('NATIVE_CRASHED')
+            with (scratch/'stderr.log').open('rb') as errors:
+                diagnostic = errors.read(4096)
+            missing = (b'error while loading shared libraries', b'cannot open shared object file', b'not found (required by ',
+                       b'ModuleNotFoundError', b'undefined symbol', b'No module named')
+            code = 'NATIVE_DEPENDENCY_MISSING' if any(token in diagnostic for token in missing) else 'NATIVE_CRASHED'
+            logging.getLogger(__name__).warning('Native process exit=%s code=%s', process.returncode, code)
+            raise WorkerFailure(code)
         result = scratch / 'response.json'
         if not result.is_file() or result.stat().st_size > 16*1024**2:
             raise WorkerFailure('NATIVE_OUTPUT_INVALID')
@@ -105,6 +86,10 @@ def native_execute(request: dict, step_bytes: bytes | None = None):
             response = json.loads(result.read_text())
             response.update(process_wall_ms=(time.perf_counter()-started)*1000, process_exit_code=process.returncode)
             if response.get('error'):
+                if response['error'] == 'NATIVE_RUNTIME_UNSUPPORTED':
+                    raise WorkerFailure('NATIVE_RUNTIME_UNSUPPORTED')
+                if response.get('exception') in {'ImportError', 'ModuleNotFoundError'}:
+                    raise WorkerFailure('NATIVE_DEPENDENCY_MISSING')
                 logging.getLogger(__name__).warning('Native stage=%s exception=%s feature=%s',
                     re.sub('[^a-z-]', '', str(response.get('stage', '')))[:32],
                     re.sub('[^A-Za-z]', '', str(response.get('exception', '')))[:32],
@@ -137,7 +122,8 @@ class NativeKernel:
             raise WorkerFailure(error.code) from None
 
     def probe(self):
-        return self.execute({'operation': 'probe', 'kernel': KernelPin().model_dump()})
+        from app.geometry.native_capability import probe_runtime
+        return probe_runtime(runtime_launcher())
 
     def assembly(self, assembly, **kwargs):
         return self.execute(dict(operation='assembly', kernel=assembly.kernel.model_dump(),

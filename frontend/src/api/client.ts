@@ -1,7 +1,6 @@
-import { API_BASE } from './config';
 import { forgetLocalSession, localApiBase, localCredential } from './localSession';
 import type { DocumentSave, DocumentView } from '../types/document';
-import type { PhysicalDesignModel } from '../types/pdm';
+import type { PanelPrimitive, PhysicalDesignModel } from '../types/pdm';
 import type { ProjectRecord, ProjectConfiguration, DesignPackage, RevisionSummary, Question, Archetype, CatalogPage, CatalogComponent, Enclosure, Artifact } from '../types/api';
 
 export class ApiError extends Error {
@@ -50,6 +49,15 @@ export async function request<T>(path: string, options: RequestInit = {}, timeou
 
 const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
 const id = encodeURIComponent;
+export type NativeCadCapability = {
+  status: 'AVAILABLE' | 'UNAVAILABLE' | 'DAMAGED' | 'UNSUPPORTED' | 'DEPENDENCY_MISSING' | 'PROBE_FAILED';
+  code: string;
+  message: string;
+  action: string;
+};
+export const fetchNativeCadCapability = (verify: boolean, signal?: AbortSignal) =>
+  request<NativeCadCapability>(verify ? '/cad/native-capability/verify' : '/cad/native-capability',
+    {method: verify ? 'POST' : 'GET', signal}, 65000);
 export const fetchValidation = (projectId: string, signal?: AbortSignal) =>
   request<import('../types/validation').ProjectValidationResponse>('/projects/' + id(projectId) + '/validation', {signal});
 export const previewDBEngineering = (projectId: string, data: import('../types/engineering').DBEngineeringPreviewRequest, signal?: AbortSignal) =>
@@ -69,6 +77,9 @@ export const acceptGenerationProposal = (projectId: string, batch: import('../ty
   request<import('../types/operations').OperationCommit>('/projects/' + id(projectId) + '/design/generation-proposal/accept', {...json('POST', batch), headers: {'Idempotency-Key': key}, signal}, 90000);
 export const fetchDocument = (projectId: string, signal?: AbortSignal) =>
   request<DocumentView>('/v1/projects/' + id(projectId) + '/document', { signal });
+export const fetchAssemblyPreview = (projectId: string, pdmSha256: string, signal?: AbortSignal) =>
+  request<{ primitives: PanelPrimitive[] }>('/v1/projects/' + id(projectId) + '/document/assembly-preview?' +
+    new URLSearchParams({pdm_sha256: pdmSha256}), { signal });
 export const saveDocument = (projectId: string, data: DocumentSave) =>
   request<DocumentView>('/v1/projects/' + id(projectId) + '/document', json('PUT', data));
 export const fetchRevision = (projectId: string, revisionId: string, signal?: AbortSignal) =>
@@ -76,7 +87,7 @@ export const fetchRevision = (projectId: string, revisionId: string, signal?: Ab
 export const fetchRequirementSuggestions=(projectId:string,archetype:string,values:Record<string,unknown>,signal?:AbortSignal)=>
   request<import('../types/api').RequirementSuggestions>(projectId?'/projects/'+id(projectId)+'/requirements/suggestions':'/archetypes/'+id(archetype)+'/suggestions',
     {...json('POST',values),signal});
-export const assetUrl = (path: string) => new URL(path, new URL(API_BASE, window.location.href)).toString();
+export const assetUrl = (path: string) => new URL(path, new URL(localApiBase(), window.location.href)).toString();
 export const listProjects = async (signal?: AbortSignal, q = '', recent = false) => {
   const projects: ProjectRecord[] = [];
   for (let page=1;;page++) {

@@ -1,10 +1,15 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { API_BASE } from './config';
+import { DESKTOP_API, requireVerifiedDesktop } from './backend';
 
 // Runtime memory only: never storage, URLs, VITE_* configuration or console logs.
 let token: string | null = null;
 
 export function localApiBase(): string {
+  if (isTauri() && import.meta.env.PROD) {
+    requireVerifiedDesktop();
+    return DESKTOP_API;
+  }
   const url = new URL(API_BASE, window.location.href);
   if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) ||
       !['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {

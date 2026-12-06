@@ -17,6 +17,7 @@ export function useWorkspaceCommands(openDialog:(dialog:'project'|'help')=>void)
   const jobs=useJobStore();
   const recompute=recomputeAvailability(state);
   const busy=command.pending||docState.readOnly||state.isGenerating||state.isSaving||state.isLoadingProject||!!state.pendingRecovery;
+  const generating=!!jobs.pending[state.projectId]||jobActive(jobs.jobs[state.projectId]);
   const tool=(value:WorkspaceTool)=>{
     ui.setTool(value);state.setEditorMode(value==='measure'?'select':value);
     if(value==='measure')useWorkspaceStore.setState({inspectorOpen:true});
@@ -25,8 +26,9 @@ export function useWorkspaceCommands(openDialog:(dialog:'project'|'help')=>void)
   const run=async(action:()=>Promise<unknown>)=>{try{await action();}catch(error){reportError(error);}};
   const openArtifacts=()=>state.setActiveTab('documentation');
   const commands={
-    recompute:{label:'Recompute saved document',explanation:recompute.reason,run:()=>{ui.setBottomTab('output');void jobs.submit();},
-      disabled:busy||!!command.proposal||recompute.unavailable||!!jobs.pending[state.projectId]||jobActive(jobs.jobs[state.projectId])||
+    recompute:{label:state.pdm?'Recompute panel design':'Generate panel design',explanation:recompute.reason,
+      running:generating,run:()=>{ui.setBottomTab('output');void jobs.submit();},
+      disabled:busy||!!command.proposal||recompute.unavailable||generating||
         (!!jobs.tracking[state.projectId]&&!jobs.jobs[state.projectId])},
     previewCommand:{label:'Preview proposal',run:()=>void command.previewProposal(),disabled:busy||command.proposal?.kind!=='operations'},
     commitCommand:{label:'Apply proposal',run:()=>void command.commitProposal(),disabled:busy||!command.proposal},
@@ -47,7 +49,6 @@ export function useWorkspaceCommands(openDialog:(dialog:'project'|'help')=>void)
     layout:{label:'Reset workspace layout',run:ui.resetLayout,disabled:false},
     fit:{label:'Fit design',shortcut:'F',run:()=>ui.camera('fit'),disabled:!['threeD','layout2d','schematic'].includes(state.activeTab)||(!state.pdm&&!state.schematicData)},
     fullscreen:{label:'Full-screen viewport',shortcut:'Shift+F',run:()=>ui.camera('fullscreen'),disabled:!['threeD','layout2d','schematic'].includes(state.activeTab)},
-    generate:{label:docState.publication.label,explanation:docState.publication.reason,run:()=>{ui.setBottomTab('output');void state.runDesignPipeline().then(()=>{const current=useProjectStore.getState();if(current.projectId===state.projectId&&!current.errorMessage&&current.pdm)current.setActiveTab('threeD');});},disabled:busy||!!command.proposal||docState.publication.unavailable},
     requirements:{label:'Requirements',run:()=>state.setActiveTab('requirements'),disabled:false},
     catalog:{label:'Component library…',run:()=>state.setActiveTab('catalog'),disabled:false},
     select:{label:'Select',shortcut:'V',run:()=>tool('select'),disabled:busy},

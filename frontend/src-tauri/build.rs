@@ -1,6 +1,6 @@
 fn main() {
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
-        tauri_build::AppManifest::new().commands(&["local_session"]),
+        tauri_build::AppManifest::new().commands(&["desktop_launch", "local_session"]),
     ))
     .expect("failed to prepare application permissions")
 }
