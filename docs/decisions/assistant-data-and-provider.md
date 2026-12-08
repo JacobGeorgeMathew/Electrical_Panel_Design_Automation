@@ -1,5 +1,63 @@
 # D05 — Assistant provider, data and evaluation
 
+## Active development configuration
+
+On 2026-12-08 the owner selected the Google Gemini Developer API free tier,
+switched the development model to Gemini 3.5 Flash-Lite, and authorized the
+synthetic smoke tests. The backend accepts the following process
+environment settings. The application reads the existing key from
+`GEMINI_API_KEY`. Inject it privately from the backend environment file or a
+secret store. The backend does not automatically source `.env`.
+
+```dotenv
+AI_PROVIDER=gemini
+GEMINI_MODEL=gemini-3.5-flash-lite
+GEMINI_RPM=5
+GEMINI_TPM=250000
+GEMINI_RPD=20
+```
+
+The model must be provided in the environment. The quota values shown are
+the defaults and hard application ceilings. Larger configured values are
+capped at these ceilings. The adapter uses text-only `generateContent`
+requests with JSON Schema output and local validation.
+Explicit transient server failures can trigger up to two retries with exponential
+backoff and jitter, subject to `Retry-After`, the original 20-second deadline
+and a fresh quota reservation per attempt. Transport timeouts and ambiguous
+gateway timeouts are returned to the caller without retry. There is no model
+substitution, provider fallback or external tool use. The previous OpenAI adapter remains available for its
+offline regression tests. Environment-based selection uses Gemini only.
+
+All processes for the same backend installation must use the same private
+quota ledger under `PANEL_DATA_DIR/assistant/` (default
+`~/.panelstudio/assistant/`). The ledger reserves one request and up to 14,000
+tokens before network access, using the configured request limits of 12,000 input
+and 2,000 output. It applies rolling 60-second RPM and TPM windows. The application
+TPM counts input, output, and thinking tokens. Verified provider usage replaces the
+reservation. Unknown usage keeps the reservation for the remainder of the
+window. The daily count resets at midnight Pacific time. Google separately
+enforces each project's quotas. The application ceilings cover calls made
+through this installation. [Google model and pricing](https://aistudio.google.com/docs/models/gemini-3.5-flash-lite) · [Google quotas](https://aistudio.google.com/docs/rate-limits)
+
+Use an unbilled AI Studio project for this development configuration. Google's
+free tier may use submitted content to improve its products. The pilot accepts
+only individually approved, redacted synthetic payloads. Real customer and
+company material is excluded. Gemini output remains advisory and has no ability
+to write documents, approve edits, or bypass deterministic engineering checks.
+After injecting the backend environment, run `.venv/bin/python -m
+app.ai.gemini_smoke` from `backend/` to exercise the approved nominal-voltage
+fixture. The `ambiguous` argument exercises a synthetic current entry without
+a unit. Each smoke mode makes at most one attempt and consumes one request
+from the ledger. The smoke
+command prints aggregate token usage on success or a sanitized HTTP response on
+failure. Use the `model` argument to check model access and `minimal` to send
+the approved plain-text `OK` fixture before exercising the structured fixture.
+The model lookup verifies key access to metadata and the supported method.
+Project billing tier and current Google-side quotas are visible in AI Studio.
+[Google pricing and data use](https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite)
+
+## Original D05 decision packet
+
 P6-T02 · Owner requested completion on 2026-12-07 · Orchestrator review pending
 
 PanelFlow currently has an advisory assistant contract and a test seam. The proposed pilot uses **synthetic DB cases only**. Live provider access, spend and data transmission remain disabled pending confirmation of the exact deployment terms and, for a managed provider, private credential provisioning. This decision concerns the assistant pilot. Engineering applicability and approval remain with the qualified reviewers. [Assistant boundary](../architecture/assistant-boundary.md) · [DB methods and data](approved-db-methods-and-data.md)
