@@ -8,7 +8,7 @@ export type WorkspaceTool = 'select' | 'translate' | 'rotate' | 'measure';
 interface WorkspaceState {
   browserOpen: boolean; inspectorOpen: boolean; bottomOpen: boolean;
   browserWidth: number; inspectorWidth: number; bottomHeight: number;
-  bottomTab: 'validation' | 'output' | 'engineering';
+  bottomTab: 'validation' | 'output' | 'engineering' | 'assistant';
   tool: WorkspaceTool; cameraPose: CameraPose;
   cameraCommand: {action:CameraAction;sequence:number} | null;
   measurement: string[];

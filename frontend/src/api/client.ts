@@ -71,6 +71,18 @@ export const commitOperations = (projectId: string, data: import('../types/opera
   request<import('../types/operations').OperationCommit>(operationPath(projectId) + '/commit', {...json('POST', data), headers: {'Idempotency-Key': key}, signal}, 90000);
 export const applyOperationHistory = (projectId: string, data: import('../types/operations').HistoryRequest, key: string, signal?: AbortSignal) =>
   request<import('../types/operations').OperationCommit>(operationPath(projectId) + '/history', {...json('POST', data), headers: {'Idempotency-Key': key}, signal}, 90000);
+const assistantPath = (projectId: string) => '/v1/projects/' + id(projectId) + '/assistant/proposals';
+export const previewAssistantRequirement = (projectId: string, data: {requirement_id: string; text: string}, signal?: AbortSignal) =>
+  request<import('../types/assistant').AssistantProposalReview | import('../types/assistant').RequirementQuestion>(
+    assistantPath(projectId) + '/requirements/preview', {...json('POST', data), signal});
+export const fetchAssistantProposal = (projectId: string, proposalId: string, signal?: AbortSignal) =>
+  request<import('../types/assistant').AssistantProposalReview>(assistantPath(projectId) + '/' + id(proposalId), {signal});
+export const rejectAssistantProposal = (projectId: string, proposalId: string, reviewSha256: string) =>
+  request<import('../types/assistant').AssistantDecision>(assistantPath(projectId) + '/' + id(proposalId) + '/reject',
+    json('POST', {review_sha256: reviewSha256}));
+export const applyAssistantProposal = (projectId: string, proposalId: string, reviewSha256: string, key: string) =>
+  request<import('../types/assistant').AssistantProposalApplied>(assistantPath(projectId) + '/' + id(proposalId) + '/apply',
+    {...json('POST', {review_sha256: reviewSha256}), headers: {'Idempotency-Key': key}}, 90000);
 export const proposeGeneration = (projectId: string, overrides: Record<string, unknown> = {}, signal?: AbortSignal) =>
   request<import('../types/operations').GenerationProposal>('/projects/' + id(projectId) + '/design/generation-proposal', {...json('POST', overrides), signal}, 90000);
 export const acceptGenerationProposal = (projectId: string, batch: import('../types/operations').OperationPreviewRequest, key: string, signal?: AbortSignal) =>

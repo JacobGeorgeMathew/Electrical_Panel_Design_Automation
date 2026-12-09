@@ -32,7 +32,7 @@ export function useWorkspaceCommands(openDialog:(dialog:'project'|'help')=>void)
         (!!jobs.tracking[state.projectId]&&!jobs.jobs[state.projectId])},
     previewCommand:{label:'Preview proposal',run:()=>void command.previewProposal(),disabled:busy||command.proposal?.kind!=='operations'},
     commitCommand:{label:'Apply proposal',run:()=>void command.commitProposal(),disabled:busy||!command.proposal},
-    cancelCommand:{label:'Cancel command request',run:command.cancel,disabled:!command.pending},
+    cancelCommand:{label:'Cancel command request',run:command.cancel,disabled:!command.pending||command.applyingAssistant},
     projects:{label:'Project dashboard…',shortcut:'',run:()=>{if(state.hasUnsavedChanges)openDialog('project');else state.closeProject();},disabled:busy},
     newProject:{label:'New project…',run:()=>{if(state.hasUnsavedChanges)openDialog('project');else state.closeProject();},disabled:busy},
     openProject:{label:'Open project…',run:()=>{if(state.hasUnsavedChanges)openDialog('project');else state.closeProject();},disabled:busy},

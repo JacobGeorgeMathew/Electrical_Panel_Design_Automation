@@ -1,8 +1,9 @@
 import {create} from 'zustand';
-import {ApiError, previewOperations, commitOperations, applyOperationHistory} from '../api/client';
+import {ApiError, previewOperations, commitOperations, applyOperationHistory, applyAssistantProposal} from '../api/client';
 import type {HistoryRequest, OperationPreviewRequest, OperationPreview, OperationCommit} from '../types/operations';
-import {useProjectStore} from './projectStore';
-import {documentFields} from './documentStore';
+import type {AssistantDecision, AssistantProposalReview} from '../types/assistant';
+import {useProjectStore, type ProjectState} from './projectStore';
+import {documentDraftFingerprint, documentFields, recomputeAvailability} from './documentStore';
 import {useWorkspaceStore} from './workspaceStore';
 
 export type CommandProposal = {projectId: string; key: string} & (
@@ -14,26 +15,38 @@ interface CommandState {
   receipt: OperationCommit | null;
   error: ApiError | null;
   pending: boolean;
+  applyingAssistant: boolean;
   propose: (proposal: CommandProposal) => void;
   previewProposal: () => Promise<void>;
   commitProposal: () => Promise<void>;
+  applyAssistant: (projectId: string, review: AssistantProposalReview) => Promise<{approval: AssistantDecision; installed: boolean}>;
   cancel: () => void;
   clear: () => void;
 }
 let sequence = 0;
 let controller: AbortController | null = null;
 
+export function matchesAssistantBase(project: ProjectState, projectId: string, review: AssistantProposalReview) {
+  const {document: base} = project;
+  const {proposal: {batch}, preview} = review.record;
+  return project.projectId === projectId && !!base &&
+    base.document.document_id === batch.document_id && base.document.document_sequence === batch.base_sequence &&
+    project.lockVersion === batch.expected_version && base.document.base_revision_id === batch.base_revision_id &&
+    base.content_sha256 === preview.before_content_sha256;
+}
+
 /** No optimistic model writes. Rejections/cancellation retain the exact proposal
  * and idempotency key, including when a commit response may have been lost. */
 export const useCommandStore = create<CommandState>((set, get) => {
   const cancel = () => {
+    if (get().applyingAssistant) return;
     sequence++;
     controller?.abort(); controller = null;
     set({pending: false});
   };
   const run = async (mode: 'preview' | 'commit') => {
     const proposal = get().proposal;
-    if (!proposal) return;
+    if (!proposal || get().applyingAssistant) return;
     cancel();
     const token = sequence;
     const project = useProjectStore.getState();
@@ -88,9 +101,47 @@ export const useCommandStore = create<CommandState>((set, get) => {
     } catch (error) { fail(error); }
     finally { if (token === sequence) {controller = null; set({pending: false});} }
   };
-  return {proposal: null, preview: null, receipt: null, error: null, pending: false,
-    propose: proposal => {cancel(); set({proposal: structuredClone(proposal), preview: null, receipt: null, error: null});},
+  const applyAssistant: CommandState['applyAssistant'] = async (projectId, review) => {
+    const project = useProjectStore.getState();
+    if (!matchesAssistantBase(project, projectId, review)) {
+      throw new ApiError('Proposal base changed. Open the current draft and create a new preview.', 409, 'DOCUMENT_CONFLICT');
+    }
+    if (review.decision || get().pending || get().proposal || recomputeAvailability(project).unavailable) {
+      throw new ApiError('Finish the current edit or request before applying the assistant proposal.', 0, 'ASSISTANT_APPLY_BLOCKED');
+    }
+    const fingerprint = documentDraftFingerprint(project);
+    set({pending: true, applyingAssistant: true, error: null});
+    useProjectStore.setState({isSaving: true});
+    try {
+      // One stable key per exact retained review, including after a lost reply or reopen.
+      const {approval, receipt} = await applyAssistantProposal(projectId, review.record.proposal.proposal_id,
+        review.review_sha256, `assistant-${review.review_sha256}`);
+      const current = useProjectStore.getState();
+      const installed = matchesAssistantBase(current, projectId, review) && current.document === project.document &&
+        current.editSequence === project.editSequence && !current.hasUnsavedChanges &&
+        !current.viewedRevisionId && !current.pendingRecovery && !current.isLoadingProject &&
+        documentDraftFingerprint(current) === fingerprint;
+      if (installed) {
+        useProjectStore.setState({...documentFields(receipt.result), designStale: true, isSaving: false});
+        set({receipt});
+      }
+      return {approval, installed};
+    } finally {
+      const current = useProjectStore.getState();
+      if (current.projectId === projectId && current.document === project.document) useProjectStore.setState({isSaving: false});
+      set({pending: false, applyingAssistant: false});
+    }
+  };
+  return {proposal: null, preview: null, receipt: null, error: null, pending: false, applyingAssistant: false,
+    propose: proposal => {
+      if (get().applyingAssistant) return;
+      cancel(); set({proposal: structuredClone(proposal), preview: null, receipt: null, error: null});
+    },
     previewProposal: () => run('preview'), commitProposal: () => run('commit'), cancel,
-    clear: () => {cancel(); set({proposal: null, preview: null, receipt: null, error: null});},
+    applyAssistant,
+    clear: () => {
+      if (get().applyingAssistant) return;
+      cancel(); set({proposal: null, preview: null, receipt: null, error: null});
+    },
   };
 });
