@@ -7,11 +7,40 @@ P6-T02 owns those decisions. Human task acceptance remains separate.
 
 ## Implementation status and source anchors
 
-Implemented in this task: pure Pydantic schemas, a provider protocol, bounded
-response decoding and a reference async failure seam in
-[`contracts.py`](../../backend/app/ai/contracts.py), TypeScript response types and
-an offline shared fixture. Nothing is registered with FastAPI, connected to a
-provider, stored or exposed in the workspace. No credentials or dependencies added.
+P6-T01 supplied the advisory schemas, bounded response decoder, provider protocol,
+TypeScript response types and offline fixture. P6-T08 adds the backend proposal
+review and Apply workflow. Provider egress continues to follow D05 and workspace
+integration belongs to P6-T09. [Advisory contracts](../../backend/app/ai/contracts.py)
+
+### Proposal review API
+
+The routes share `/api/v1/projects/{project_id}/assistant/proposals`. Mutations
+use the existing loopback, origin and `X-Panel-Session` checks.
+
+| Route | Input and result |
+| --- | --- |
+| `POST /requirements/preview` | Accept a `requirement_id` and bounded `text` for the local numeric extractor. Return a clarification question or a retained deterministic preview. |
+| `GET /{proposal_id}` | Read the retained proposal, deterministic preview, evidence, model and prompt versions, review digest, expiry and any final decision. |
+| `POST /{proposal_id}/reject` | Send `review_sha256` to record or replay a rejection. |
+| `POST /{proposal_id}/apply` | Send `review_sha256` and `Idempotency-Key` to record explicit local-user approval and receive the committed operation receipt. Reuse both values for a retry. |
+
+The trusted backend ingress `AIProposalService.preview_response` accepts a
+server-issued offer, bounded model output, exact model and prompt versions, and
+the approved document context. It resolves citations to the original source ID,
+version and digest, and runs the same preview used for manual operations. The
+local extractor records input offsets and a digest. Audit records retain the
+reviewed content and cited references. Raw prompts and source excerpts stay out
+of storage. [Assistant routes](../../backend/app/api/routes_assistant.py) · [Proposal service](../../backend/app/services/ai_proposals.py)
+
+An existing PostgreSQL provenance table holds append-only preview and decision
+events scoped to the project UUID. The review digest binds the operation, base
+fences, cited evidence, versions, expiry and deterministic preview. The preview
+can be reviewed for ten minutes. Apply re-runs the operation against current
+inputs, compares the deterministic result, and rechecks the base and decision
+under the project lock. A changed or expired preview requires a new proposal and
+review. The writer records approval and operation IDs in the same transaction as
+the batch and draft update. Replaying the original Apply returns the same
+approval and receipt after later edits. [Audit repository](../../backend/app/persistence/ai_proposals.py) · [Operation writer](../../backend/app/persistence/operations.py)
 
 Verified source boundaries:
 
@@ -19,8 +48,8 @@ Verified source boundaries:
   finite numbers, stable IDs, snapshot preconditions and proposal provenance.
 - [`operations.py`](../../backend/app/persistence/operations.py) `_prepare` rejects
   unaccepted `PROPOSED` operations with `OPERATION_PROPOSAL_REQUIRES_ACCEPTANCE`.
-  Its existing special acceptance path for retained `ApplyGeneration` proposals
-  does not authorize assistant edits.
+  The assistant acceptance path consumes its own retained review. The generation
+  acceptance path handles retained `ApplyGeneration` proposals.
 - [`routes_operations.py`](../../backend/app/api/routes_operations.py) exposes
   preview, commit and history through `DocumentService`; preview is detached and
   commit is version fenced and idempotent. Some older architecture descriptions
@@ -86,8 +115,7 @@ sequencing and intermediate snapshot hashes are excluded.
 | Move a schematic symbol | `MoveSymbol` | Known symbol, schematic-mm coordinates; presentation edit retains connectivity. |
 | Change a schematic label | `UpdateSchematicLabel` | Known symbol/wire/pin and bounded text; no electrical interpretation from labels. |
 
-Every row follows the **same required approval protocol**, to be implemented in
-P6-T08, not by this design task:
+Every row follows the same required approval protocol.
 
 1. Server allocates request/proposal/batch/member identities and fences the exact
    project/document ID, sequence, lock version, base revision, snapshot hashes,
@@ -117,11 +145,9 @@ P6-T08, not by this design task:
    payloads conflict. Do not relabel AI operations MANUAL or clear proposal status
    at the client to bypass the current writer rejection.
 
-Until P6-T08 exists, all eight proposal types remain unappliable AI proposals.
 Commit is a draft edit: downstream engineering checks remain dirty/unresolved.
 Recompute, publication and artifacts retain their existing explicit controls and
-zero-physical-violations policy, including warnings. This task does not authorize
-an acceptance bypass or implement any automatic mutation.
+zero-physical-violations policy, including warnings.
 
 Excluded: arbitrary patches, SQL/shell/Python/JavaScript, remote tools, generation,
 history undo/redo, import/export, publish/restore/delete, add/remove components,
@@ -223,10 +249,10 @@ checks, 100% reference resolution and preservation of unresolved checks; at leas
 certification assertion. Missing approved corpus, reviewers or live credentials
 remains unverified; it cannot be counted as a pass or implicit approval.
 
-JSON Schema is canonical; TypeScript mirrors the response union and reuses
+JSON Schema is canonical. TypeScript mirrors the advisory response union and reuses
 `Operation`/`OperationPreviewRequest`. The shared proposal fixture is validated in
-both languages. No production OpenAPI route is added; a test-only FastAPI app
-verifies schema compatibility. Reject unknown schema versions. Breaking intent,
+both languages. The retained review and decision contracts are in production
+OpenAPI. Reject unknown schema versions. Breaking intent,
 units, authority or allowlist changes require version review and updated fixtures.
 Model/provider changes must rerun the approved offline corpus before rollout.
 No chat response is saved as an immutable engineering revision.

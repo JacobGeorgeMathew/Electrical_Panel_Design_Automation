@@ -12,7 +12,7 @@ from app.persistence.config import Settings,ConfigurationError
 from app.persistence.database import Database
 from app.persistence.repositories import PersistenceError
 from app.services.design_errors import DesignError
-from app.api import routes_documents, routes_operations, routes_jobs
+from app.api import routes_assistant, routes_documents, routes_operations, routes_jobs
 from app.observability import RequestDiagnostics, public, emit, safe_code, configure
 from app.security.local_session import LocalSession, LocalBoundary
 
@@ -84,6 +84,7 @@ def create_app(database=None, *, local_session=None):
     app.state.local_session = local_session
     app.include_router(routes_documents.router)
     app.include_router(routes_operations.router)
+    app.include_router(routes_assistant.router)
     app.include_router(routes_jobs.router)
     app.include_router(routes_cad.capability_router)
     @app.exception_handler(DesignError)

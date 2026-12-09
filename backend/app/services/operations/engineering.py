@@ -35,16 +35,20 @@ class EngineeringChoices:
     recompute: bool = False
 
 
+def load_questions(catalog, base, archetype_version_id=None):
+    version = base.document.pins.catalog_versions.get('archetype') or archetype_version_id
+    if version is None:
+        raise DesignError('OPERATION_CATALOG', 'A pinned questionnaire is required.', {})
+    archetype = base.document.archetype
+    template = catalog.template(archetype, version_id=version)
+    return tuple(RequirementEngine(templates={archetype: template}).get_questions(archetype))
+
+
 def load_choices(session, assets, base, request, archetype_version_id=None):
     """Read exact versions and the pinned questionnaire; never write catalogs."""
     catalog = CatalogRepository(session, assets)
-    questions = ()
-    if any(op.type == 'UpdateRequirement' for op in request.operations):
-        version = base.document.pins.catalog_versions.get('archetype') or archetype_version_id
-        if version is None:
-            raise DesignError('OPERATION_CATALOG', 'A pinned questionnaire is required.', {})
-        template = catalog.template(base.document.archetype, version_id=version)
-        questions = tuple(RequirementEngine(templates={base.document.archetype: template}).get_questions(base.document.archetype))
+    questions = (load_questions(catalog, base, archetype_version_id)
+                 if any(op.type == 'UpdateRequirement' for op in request.operations) else ())
     choices, products = {}, set()
     for op in request.operations:
         if op.type == 'RotateComponent':
