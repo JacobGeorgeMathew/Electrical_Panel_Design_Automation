@@ -10,15 +10,21 @@ from pydantic import TypeAdapter
 from app.ai.context import DocumentContext
 from app.ai.contracts import AssistantUnavailable, ProviderLimits, ProviderUnavailableError
 from app.ai.gemini import GeminiPilotAuthorization, GeminiProvider, GeminiQuotaLedger, GeminiSettings
+from app.ai.openrouter import (DecisionRequest, DecisionResult, OpenRouterDecisionsProvider,
+                               OpenRouterPilotAuthorization, OpenRouterSettings)
 from app.ai.provider import Provider
 
 T = TypeVar('T')
 
 
-def configured_provider(authorization: GeminiPilotAuthorization, directory: Path) -> GeminiProvider:
-    if os.getenv('AI_PROVIDER') != 'gemini':
-        raise ProviderUnavailableError('PROVIDER_UNAVAILABLE')
-    return GeminiProvider(GeminiSettings.load(), authorization, GeminiQuotaLedger(directory))
+def configured_provider(authorization: GeminiPilotAuthorization | OpenRouterPilotAuthorization,
+                        directory: Path) -> GeminiProvider | OpenRouterDecisionsProvider:
+    name = os.getenv('AI_PROVIDER', '').strip().casefold()
+    if name == 'openrouter' and isinstance(authorization, OpenRouterPilotAuthorization):
+        return OpenRouterDecisionsProvider(OpenRouterSettings.load(), authorization, directory)
+    if name == 'gemini' and isinstance(authorization, GeminiPilotAuthorization):
+        return GeminiProvider(GeminiSettings.load(), authorization, GeminiQuotaLedger(directory))
+    raise ProviderUnavailableError('PROVIDER_UNAVAILABLE')
 
 
 class AssistantService:
@@ -26,8 +32,27 @@ class AssistantService:
         self._provider = provider
 
     @classmethod
-    def from_environment(cls, authorization: GeminiPilotAuthorization, directory: Path):
+    def from_environment(cls, authorization: GeminiPilotAuthorization | OpenRouterPilotAuthorization,
+                         directory: Path):
         return cls(configured_provider(authorization, directory))
+
+    async def decide(self, *, request_id: UUID, session_id: UUID, request: DecisionRequest,
+                     limits: ProviderLimits | None = None) -> DecisionResult | AssistantUnavailable:
+        """Classify server-defined questions; probabilities never approve edits."""
+        limits = limits or ProviderLimits()
+        try:
+            if not isinstance(self._provider, OpenRouterDecisionsProvider):
+                raise ProviderUnavailableError('CONTEXT_UNAVAILABLE')
+            return await asyncio.wait_for(self._provider.decide(request_id=request_id,
+                session_id=session_id, request=request, limits=limits), limits.deadline_ms / 1000)
+        except ProviderUnavailableError as error:
+            return AssistantUnavailable(request_id=request_id, code=error.code)
+        except asyncio.TimeoutError:
+            return AssistantUnavailable(request_id=request_id, code='TIMEOUT')
+        except asyncio.CancelledError:
+            return AssistantUnavailable(request_id=request_id, code='CANCELLED')
+        except Exception:
+            return AssistantUnavailable(request_id=request_id, code='PROVIDER_UNAVAILABLE')
 
     async def generate_from_context(self, *, request_id: UUID, session_id: UUID,
                                     context: DocumentContext, output: TypeAdapter[T],

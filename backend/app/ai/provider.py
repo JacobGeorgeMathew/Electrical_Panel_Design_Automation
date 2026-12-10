@@ -148,8 +148,12 @@ def open_private_ledger(directory: Path, filename: str):
 class PilotLedger:
     """Private, standalone accounting file. It has no connection to project data."""
 
-    def __init__(self, directory: Path):
+    def __init__(self, directory: Path, *, provider: str = PROVIDER, model: str = MODEL,
+                 adapter_version: str = ADAPTER_VERSION,
+                 request_limits: tuple[int, int] | None = None):
         self.directory = directory
+        self.provider, self.model, self.adapter_version = provider, model, adapter_version
+        self.request_limits = request_limits
 
     def _connect(self):
         return open_private_ledger(self.directory, 'usage.sqlite3')
@@ -185,12 +189,21 @@ class PilotLedger:
             if (total + cost > 10 * NANO_USD or today + cost > 10 * NANO_USD
                     or session_today + cost > NANO_USD):
                 raise ProviderUnavailableError('BUDGET_EXCEEDED')
+            if self.request_limits is not None:
+                minute_start = (now - timedelta(seconds=60)).isoformat()
+                minute, daily = db.execute('''
+                    SELECT COUNT(CASE WHEN created > ? THEN 1 END),
+                           COUNT(CASE WHEN day = ? THEN 1 END)
+                    FROM reservations WHERE provider = ?
+                ''', (minute_start, day, self.provider)).fetchone()
+                if minute >= self.request_limits[0] or daily >= self.request_limits[1]:
+                    raise ProviderUnavailableError('RATE_LIMITED')
             try:
                 db.execute('''
                     INSERT INTO reservations VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                                                      NULL, NULL, NULL, NULL)
                 ''', (str(request_id), session, day, now.isoformat(), cost, digest,
-                      PROVIDER, MODEL, ADAPTER_VERSION, '1.0.0'))
+                      self.provider, self.model, self.adapter_version, '1.0.0'))
             except sqlite3.IntegrityError:
                 raise ProviderUnavailableError('BUDGET_EXCEEDED') from None
 

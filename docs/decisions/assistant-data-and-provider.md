@@ -2,6 +2,85 @@
 
 ## Active development configuration
 
+On 2026-12-10 the owner selected **OpenRouter**, model
+`perplexity/pplx-decider-flash-v1.3:free`, using
+`https://openrouter.ai/api/alpha/decisions`. The owner explicitly selected bounded
+decisions while keeping explanations and engineering checks deterministic.
+
+```dotenv
+AI_PROVIDER=OpenRouter
+OPENROUTER_API_KEY=
+OPENROUTER_MODEL=perplexity/pplx-decider-flash-v1.3:free
+```
+
+Inject the key privately into the backend process; the application does not load
+`.env` automatically. Provider selection is case insensitive. Settings and
+credentials are provider-specific, with no automatic fallback. The existing
+Gemini configuration remains available explicitly for regression/compatibility.
+
+This model returns typed `noul`, `choice` and `score` decisions. It does not
+generate arbitrary assistant JSON or explanations. Trusted backend callers use
+`AssistantService.decide` with server-defined questions and a bounded text-only
+state. Calling the generative interface with this provider returns
+`CONTEXT_UNAVAILABLE` before network access. Probability thresholds grant no
+approval, editing, publication or engineering authority. Images, uploads, freeform
+generation and user-defined workflow execution are outside this integration.
+[Decisions guide](https://openrouter.ai/docs/guides/features/decisions) ·
+[Schema](https://openrouter.ai/docs/guides/features/decisions-schema)
+
+The adapter pins the exact free model and endpoint, requests zero-price routing
+with fallbacks disabled, makes one attempt under the 20-second deadline, accepts
+at most 32 KiB of response data and validates question identities, types, offered
+choices, probability distributions, rubrics and reported usage. Missing/refused
+answers fail closed. An absent cost or any nonzero reported charge is rejected;
+unknown usage retains its conservative monetary reservation. The Decisions API
+does not expose the generative output-token control used by Gemini: bounded
+question/rubric sizes and response/usage checks enforce the local output limit.
+No unsupported token-limit parameter is sent.
+The live endpoint reports the underlying snapshot
+`perplexity/pplx-decider-flash-v1.3-20261112`; this specific snapshot is pinned
+alongside the requested free slug. Unknown snapshot changes are rejected and
+require a compatibility/evaluation rerun.
+
+Calls share the installation's existing `PANEL_DATA_DIR/assistant/usage.sqlite3`
+monetary ledger. D05 per-attempt/session/deployment/total ceilings remain active
+across provider changes. Each attempt reserves its maximum permitted cost
+(default USD 0.05) before I/O, then reconciles reported zero-cost usage. New local
+ceilings are 5 OpenRouter calls/minute and 20/day across sessions/processes; these
+are application limits, not claims about OpenRouter account quotas. Every exact
+redacted outbound payload still needs trusted backend authorization. Real
+customer/company data remains excluded. This provider change does not attest
+upstream retention, regional processing or account billing controls.
+
+Use `.venv/bin/python -m app.ai.openrouter_smoke --env-file .env` from `backend/`
+for two synthetic DB clarification classifications with aggregate-only output.
+The explicit flag parses only provider settings as data; it does not execute or
+print the private file. The smoke uses the same shared ledger and performs no
+retries. See [integration and verification](../verification/openrouter-decisions.md).
+The earlier P6-T10 evaluation is historical evidence; it cannot qualify this new
+model. The approved quality thresholds below remain unchanged and still require
+a separately reviewed held-out corpus.
+
+### P6-T10 reviewed evaluation and one-day allowance
+
+On 2026-12-10 the user approved the frozen 80 synthetic bounded-decision cases,
+their expected labels, applicability, rubric and exact outbound batch plan.
+They identified the label/applicability reviewer as **Josh Joy Mathai,
+Electrical Engineer**. See the [case review packet](../verification/assistant-evaluation-cases.md)
+and its linked user-approval record. This records the user-provided review;
+it does not delegate human task acceptance or certify electrical designs.
+
+The first full run failed the operation-intent quality threshold (14/16).
+The user subsequently approved the same 80 cases with explicit operation-veto
+instructions and an exact-payload, one-day allowance of **25 total OpenRouter
+calls on 2026-12-10 UTC** so a complete ten-batch rerun could occur. The normal
+20/day default remains unchanged. Extended authorization expires when the UTC
+date changes; five calls/minute and all monetary ceilings remain enforced.
+This exception is backed by a separate human review record and is not inferred
+from a generic retry. [Rerun proposal and approval](../verification/assistant-evaluation-rerun.md)
+
+## Previous Gemini development configuration
+
 On 2026-12-08 the owner selected the Google Gemini Developer API free tier,
 switched the development model to Gemini 3.5 Flash-Lite, and authorized the
 synthetic smoke tests. The backend accepts the following process
@@ -26,7 +105,7 @@ backoff and jitter, subject to `Retry-After`, the original 20-second deadline
 and a fresh quota reservation per attempt. Transport timeouts and ambiguous
 gateway timeouts are returned to the caller without retry. There is no model
 substitution, provider fallback or external tool use. The previous OpenAI adapter remains available for its
-offline regression tests. Environment-based selection uses Gemini only.
+offline regression tests. At that time environment-based selection used Gemini only.
 
 All processes for the same backend installation must use the same private
 quota ledger under `PANEL_DATA_DIR/assistant/` (default

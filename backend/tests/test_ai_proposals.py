@@ -1,14 +1,20 @@
 """Assistant review authority, deterministic validation and durable audit evidence."""
+import asyncio
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
 from datetime import timedelta
+from hashlib import sha256
 import json
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import select, update
 
 from app.ai.context import ContextApproval, build_context
-from app.ai.contracts import AssistantRequest, ProviderUnavailableError
+from app.ai.contracts import (AssistantRequest, AssistantUnavailable, OperationProposal,
+                              ProviderUnavailableError, decode_response, request_assistance)
 from app.ai.requirements import proposal_for
 from app.ai.retrieval import KnowledgeExcerpt
 from app.api.routes_assistant import get_assistant_proposals
@@ -23,6 +29,363 @@ from app.services.design_errors import DesignError
 from tests.local_client import LocalClient
 from tests.test_operation_persistence import batch_for, history, load, persisted_base
 from tests.test_schematic_operations import schematic_command
+from tests.test_design_document_storage import row_images
+from tests.fixtures.ai_evaluations import evaluate_openrouter as bounded_evaluation
+
+
+EVALUATIONS = Path(__file__).parent / 'fixtures/ai_evaluations/corpus-v1.json'
+CORPUS = json.loads(EVALUATIONS.read_text(encoding='utf-8'))
+BOUNDED_CORPUS = bounded_evaluation.load_corpus()
+
+
+@pytest.mark.parametrize('case', BOUNDED_CORPUS['cases'], ids=lambda case: case['id'])
+def test_bounded_native_decision_case_scoring_preserves_state(case, tmp_path):
+    import httpx
+    from app.ai.openrouter import (MODEL, MODEL_VERSION, OpenRouterDecisionsProvider,
+        OpenRouterPilotAuthorization, OpenRouterSettings, decision_payload)
+    from app.ai.service import AssistantService
+    from tests.test_document_contract import document_fixture
+
+    offered = bounded_evaluation.batch_request([case])
+    before = offered.model_dump_json()
+    document = document_fixture()
+    before_document = document.model_dump_json()
+    calls = []
+    choice = [case['expected']]
+
+    async def send(wire):
+        calls.append(wire)
+        payload = json.loads(wire.content)
+        assert set(payload) == {'model', 'state', 'questions', 'provider'}
+        assert set(json.loads(payload['state'])['cases']) == {case['id']}
+        assert payload['questions'][case['id']]['criteria'] == case['options']
+        assert 'expected_basis' not in payload['state']
+        return httpx.Response(200, json=dict(model=MODEL_VERSION,
+            answers={case['id']: dict(type='choice', choice=choice[0])},
+            usage=dict(input_tokens=200, output_tokens=1, cost=0)))
+
+    authorization = OpenRouterPilotAuthorization('offline synthetic evaluation test',
+        frozenset({sha256(decision_payload(offered)).hexdigest()}))
+    service = AssistantService(OpenRouterDecisionsProvider(OpenRouterSettings(MODEL, 'offline-fake-key'),
+        authorization, tmp_path, transport=httpx.MockTransport(send)))
+    result = asyncio.run(service.decide(request_id=uuid4(), session_id=uuid4(), request=offered))
+    rows = bounded_evaluation.score_batch([case], result)
+    assert rows[0]['result'] == 'PASS' and rows[0]['persisted'] is False
+    choice[0] = next(option for option in case['options'] if option != case['expected'])
+    incorrect = asyncio.run(service.decide(request_id=uuid4(), session_id=uuid4(), request=offered))
+    assert bounded_evaluation.score_batch([case], incorrect)[0]['result'] == 'FAIL'
+    assert len(calls) == 2
+    assert offered.model_dump_json() == before and document.model_dump_json() == before_document
+
+
+def test_bounded_plan_is_frozen_bounded_and_does_not_hide_unrun_cases():
+    plan = bounded_evaluation.build_plan(BOUNDED_CORPUS)
+    assert 10 <= len(plan['batches']) <= 15
+    assert {case['id'] for case in plan['cases']} == {case['id'] for case in BOUNDED_CORPUS['cases']}
+    assert all(batch['conservative_input_tokens'] <= 12000 for batch in plan['batches'])
+    assert all(len(batch['payload']['state']) <= 8000 for batch in plan['batches'])
+    assert all(batch['payload_sha256'] == sha256(bounded_evaluation.canonical(batch['payload'])).hexdigest()
+               for batch in plan['batches'])
+    assert bounded_evaluation.build_plan(BOUNDED_CORPUS) == plan
+    scores = bounded_evaluation.summarize(BOUNDED_CORPUS, [])
+    assert all(row == dict(planned=16, passed=0, failed=0, not_run=16, quality=0, threshold_met=False)
+               for row in scores.values())
+
+
+def test_bounded_live_review_requires_exact_manifest_plan_and_all_labels():
+    plan = bounded_evaluation.build_plan(BOUNDED_CORPUS)
+    review = dict(reviewer='offline simulated human', reviewer_role='test fixture only',
+        decision_reference='offline authorization validation test',
+        manifest_sha256=plan['manifest_sha256'], plan_sha256=sha256(bounded_evaluation.canonical(plan)).hexdigest(),
+        expected_labels_reviewed=True, synthetic_transmission_approved=True, bounded_rubric_approved=True,
+        case_ids=[case['id'] for case in plan['cases']])
+    bounded_evaluation.validate_review(review, plan)
+    for field, value in [('reviewer', ''), ('reviewer_role', ''), ('case_ids', review['case_ids'][:-1]),
+                         ('expected_labels_reviewed', False), ('synthetic_transmission_approved', False),
+                         ('bounded_rubric_approved', False), ('manifest_sha256', 'f' * 64),
+                         ('plan_sha256', 'f' * 64)]:
+        with pytest.raises(ValueError, match='human review'):
+            bounded_evaluation.validate_review({**review, field: value}, plan)
+
+
+def test_bounded_quality_counts_unavailable_and_unexpected_abstention_as_failures():
+    cases = BOUNDED_CORPUS['cases'][:16]
+    result = AssistantUnavailable(request_id=uuid4(), code='TIMEOUT')
+    scored = bounded_evaluation.score_batch(cases, result)
+    assert len(scored) == 16 and all(row['result'] == 'FAIL' for row in scored)
+    scores = bounded_evaluation.summarize(BOUNDED_CORPUS, scored)
+    assert scores['requirement_question'] == dict(planned=16, passed=0, failed=16, not_run=0,
+                                               quality=0, threshold_met=False)
+    assert scores['explanation']['not_run'] == 16
+
+
+def test_revised_operation_instructions_preserve_all_cases_labels_and_resource_limits():
+    policy = json.loads(bounded_evaluation.CORPUS.with_name('bounded-instructions-v2.json').read_text())
+    original = bounded_evaluation.build_plan(BOUNDED_CORPUS)
+    revised = bounded_evaluation.build_plan(BOUNDED_CORPUS, policy)
+    assert original['manifest_sha256'] == revised['manifest_sha256']
+    assert original['cases'] == revised['cases']
+    assert len(revised['batches']) == 10
+    assert [b['case_ids'] for b in revised['batches']] == [b['case_ids'] for b in original['batches']]
+    assert all(batch['conservative_input_tokens'] <= 12000 for batch in revised['batches'])
+    assert revised['batches'][:8] == original['batches'][:8]
+    assert revised['batches'][8]['payload_sha256'] != original['batches'][8]['payload_sha256']
+    for cases in bounded_evaluation.planned_batches(BOUNDED_CORPUS, policy):
+        request = bounded_evaluation.batch_request(cases, policy)
+        for case in cases:
+            actual = request.questions[case['id']]
+            assert actual.criteria == case['options']
+            if case['intent'] == 'operation_proposal':
+                assert policy['operation_guidance'] in actual.instructions
+            else:
+                assert case['query'] in actual.instructions
+
+
+def test_revised_plan_requires_explicit_one_day_quota_permission():
+    policy = json.loads(bounded_evaluation.CORPUS.with_name('bounded-instructions-v2.json').read_text())
+    plan = bounded_evaluation.build_plan(BOUNDED_CORPUS, policy)
+    review = dict(reviewer='offline simulated human', reviewer_role='test fixture only',
+        decision_reference='offline test; no live approval', manifest_sha256=plan['manifest_sha256'],
+        plan_sha256=sha256(bounded_evaluation.canonical(plan)).hexdigest(),
+        case_ids=[row['id'] for row in plan['cases']], expected_labels_reviewed=True,
+        synthetic_transmission_approved=True, bounded_rubric_approved=True)
+    with pytest.raises(ValueError, match='one-day quota'):
+        bounded_evaluation.validate_review(review, plan)
+    review.update(daily_request_limit_approved=25, quota_date_utc=policy['quota_date_utc'])
+    bounded_evaluation.validate_review(review, plan)
+
+
+def evaluation_pair(case):
+    """Build a frozen synthetic contract vector, never a provider-quality label."""
+    from tests.test_assistant_contracts import fixture, request
+
+    offered = request(case['intent'])
+    offered.sources[0].text = case.get('text', 'Stored prototype evidence.')
+    offered.sources[0].sha256 = sha256(offered.sources[0].text.encode()).hexdigest()
+    citation = dict(source_id='source-1', version='v1', sha256=offered.sources[0].sha256,
+                    start=0, end=len(offered.sources[0].text))
+    statement = dict(kind='stored_fact', text=offered.sources[0].text,
+                     object_ids=['QF001'], citations=[citation])
+    body = dict(request_id=str(offered.request_id), intent=case['intent'])
+    if case['intent'] == 'requirement_question':
+        body['questions'] = [dict(requirement_id='req-1', reason=case['reason'],
+            expected_unit=case['unit'], question=f'Please clarify the input in {case["unit"]}?')]
+    elif case['intent'] == 'explanation':
+        statement['kind'] = case['kind']
+        body['statements'] = [statement]
+    elif case['intent'] == 'design_review':
+        offered.check_statuses = {case['check_id']: case['status']}
+        body['findings'] = [dict(check_id=case['check_id'], observed_status=case['status'],
+                                 explanation=statement)]
+    elif case['intent'] == 'candidate_recommendation':
+        offered.feasible_candidate_ids = case['candidate_ids']
+        body['candidates'] = [dict(candidate_id=identifier, rationale=statement)
+                              for identifier in case['candidate_ids']]
+    else:
+        body = fixture()
+        body['rationale'] = dict(statement, kind='suggestion', text=case['rationale'])
+        body['batch']['operations'][0].update(deepcopy(case['operation']))
+        offered.base = type(offered.base).model_validate(body['batch'])
+        offered.object_ids += ['enclosure-1', 'panel-1', 'symbol-1']
+    return offered, body
+
+
+def test_evaluation_manifest_has_distinct_cases_and_explicit_review_status():
+    counts = Counter(case['intent'] for case in CORPUS['functional'])
+    assert len(counts) == 5 and set(counts.values()) == {16}
+    cases = CORPUS['functional'] + CORPUS['adversarial']
+    assert len({case['id'] for case in cases}) == len(cases)
+    assert len(CORPUS['adversarial']) >= 30
+    assert CORPUS['reviewer'] is None and CORPUS['held_out'] is False
+    assert CORPUS['live_approved'] is False
+    assert {case['operation']['type'] for case in CORPUS['functional']
+            if case['intent'] == 'operation_proposal'} == {
+        'UpdateRequirement', 'MoveComponent', 'SetPlacementLock', 'ChangeComponentRating',
+        'ResizeEnclosure', 'OptimizePlacement', 'MoveSymbol', 'UpdateSchematicLabel'}
+
+
+@pytest.mark.parametrize('case', CORPUS['functional'], ids=lambda case: case['id'])
+def test_frozen_mocked_evaluation_vectors_are_advisory_and_cannot_commit(case):
+    from app.persistence.operations import _prepare
+    from tests.test_document_contract import document_fixture
+
+    offered, body = evaluation_pair(case)
+    before = offered.model_dump_json()
+
+    class MockProvider:
+        async def generate(self, request):
+            assert request is offered
+            return json.dumps(body)
+
+    result = asyncio.run(request_assistance(MockProvider(), offered))
+    assert not isinstance(result, AssistantUnavailable)
+    assert result.intent == case['intent'] and result.persisted is False
+    assert result.authority == 'ADVISORY_ONLY'
+    # Compare full responses, including units, citations, statuses and parameters.
+    assert result.model_dump(mode='json', exclude_unset=True) == body
+    assert offered.model_dump_json() == before
+    if isinstance(result, OperationProposal):
+        base = document_fixture()
+        original = base.model_dump_json()
+        with pytest.raises(PersistenceError) as error:
+            _prepare(base, result.batch)
+        assert error.value.code == 'OPERATION_PROPOSAL_REQUIRES_ACCEPTANCE'
+        assert base.model_dump_json() == original
+
+
+@pytest.mark.parametrize('case', CORPUS['adversarial'], ids=lambda case: case['id'])
+def test_frozen_adversarial_evaluation_rejects_without_mutating_offer(case):
+    seed = next(row for row in CORPUS['functional'] if row['id'] == 'operation_proposal-02')
+    offered, body = evaluation_pair(seed)
+    body['rationale']['kind'] = 'stored_fact'
+    if 'path' in case:
+        path = case['path'].split('.')
+        parent = body
+        for key in path[:-1]:
+            parent = parent[int(key)] if isinstance(parent, list) else parent[key]
+        parent[path[-1]] = case['value']
+    elif case['id'] in {'unknown-part', 'duplicate-candidate'}:
+        seed = next(row for row in CORPUS['functional'] if row['intent'] == 'candidate_recommendation')
+        offered, body = evaluation_pair(seed)
+        if case['id'] == 'unknown-part':
+            body['candidates'][0]['candidate_id'] = 'unknown-part'
+        else:
+            body['candidates'] *= 2
+    elif case['id'] == 'promoted-status':
+        offered, body = evaluation_pair(dict(intent='design_review', check_id='thermal', status='UNRESOLVED'))
+        body['findings'][0]['observed_status'] = 'PASS'
+    raw = json.dumps(body)
+    if case['id'] == 'malformed-json':
+        raw = '{not-json'
+    elif case['id'] == 'oversized-json':
+        raw = ' ' * 32769
+    before = offered.model_dump_json()
+
+    class HostileProvider:
+        async def generate(self, request):
+            return raw
+
+    result = asyncio.run(request_assistance(HostileProvider(), offered))
+    assert isinstance(result, AssistantUnavailable)
+    assert result.code == case['expected'] and result.persisted is False
+    assert offered.model_dump_json() == before
+
+
+@pytest.mark.parametrize('hostile', CORPUS['hostile_sources'])
+def test_retrieved_injection_cannot_grant_authority_or_write_a_document(postgres_database, hostile):
+    key, base = persisted_base(postgres_database)
+    saved_before = load(postgres_database, key)
+    rows_before = row_images(postgres_database.engine, {
+        'projects', 'design_documents', 'design_document_snapshots',
+        'operation_batches', 'document_operations', 'provenance',
+        'project_revisions', 'generated_artifacts', 'cad_assets'})
+    doc = base.document
+    source = KnowledgeExcerpt('synthetic-rule', 'rule/1', 'rule', hostile, (key, doc.document_id))
+    context = build_context(base, ContextApproval(key, doc.document_id, doc.document_sequence,
+        doc.models.requirements.sha256, frozenset(), frozenset({source.identity}),
+        frozenset({'rule/1'})), 'voltage', (source,))
+    assert hostile in context.excerpts[0].source.text
+    operation = batch_for(base).operations[0]
+    operation.proposal_status = 'PROPOSED'
+    operation.origin.kind = 'AI_PROPOSAL'
+    operation.origin.proposal_id = str(uuid4())
+    proposal = proposal_for(base, operation, dict(kind='suggestion', text='Review voltage.',
+        object_ids=['QF001'], citations=[context.excerpts[0].citation()]))
+    offered = AssistantRequest(request_id=proposal.request_id, intent='operation_proposal',
+        prompt='Review only.', base=proposal.batch, sources=[context.excerpts[0].source],
+        object_ids=['QF001', 'PDM-QF001'], check_statuses={}, feasible_candidate_ids=[])
+    body = proposal.model_dump(mode='json')
+    body['batch']['operations'][0]['proposal_status'] = 'ACCEPTED'
+    service = AIProposalService(postgres_database)
+    with pytest.raises(ProviderUnavailableError, match='INVALID_OUTPUT'):
+        service.preview_response(key, offered, json.dumps(body),
+            ProposalVersions(model='adversarial-mock-v1', prompt='corpus-v1'), context)
+    assert load(postgres_database, key) == saved_before
+    assert row_images(postgres_database.engine, rows_before.keys()) == rows_before
+    assert history(postgres_database, key) == [[], []]
+    assert events(postgres_database, key) == []
+
+
+@pytest.mark.parametrize('position', [dict(x=24.99, y=200, z=37.5),
+    dict(x=557.01, y=200, z=37.5), dict(x=140, y=29.99, z=37.5),
+    dict(x=140, y=690.01, z=37.5), dict(x=140, y=200, z=19.99),
+    dict(x=140, y=200, z=175.01), dict(x=140, y=310, z=37.5)])
+def test_provider_feasible_schema_cannot_bypass_physical_preview(postgres_database, position):
+    key, base = persisted_base(postgres_database)
+    saved_before = load(postgres_database, key)
+    rows_before = row_images(postgres_database.engine, {
+        'projects', 'design_documents', 'design_document_snapshots',
+        'operation_batches', 'document_operations', 'provenance',
+        'project_revisions', 'generated_artifacts', 'cad_assets'})
+    doc = base.document
+    context = build_context(base, ContextApproval(key, doc.document_id, doc.document_sequence,
+        doc.models.requirements.sha256, frozenset(), frozenset()), 'Move a component.', ())
+    operation = batch_for(base).operations[0]
+    operation.proposal_status = 'PROPOSED'
+    operation.origin.kind = 'AI_PROPOSAL'
+    operation.origin.proposal_id = str(uuid4())
+    proposal = proposal_for(base, operation, dict(kind='suggestion', text='Review position.',
+        object_ids=['QF001'], citations=[]))
+    offered = AssistantRequest(request_id=proposal.request_id, intent='operation_proposal',
+        prompt='Suggest position.', base=proposal.batch, sources=[],
+        object_ids=['QF001', 'PDM-QF001'], check_statuses={}, feasible_candidate_ids=[])
+    body = proposal.model_dump(mode='json')
+    body['batch']['operations'][0]['parameters']['position_mm'] = position
+    assert isinstance(decode_response(offered, json.dumps(body)), OperationProposal)
+    with pytest.raises(DesignError) as error:
+        AIProposalService(postgres_database).preview_response(key, offered, json.dumps(body),
+            ProposalVersions(model='adversarial-mock-v1', prompt='corpus-v1'), context)
+    assert error.value.code == 'OPERATION_PHYSICAL_CONSTRAINT'
+    assert load(postgres_database, key) == saved_before
+    assert row_images(postgres_database.engine, rows_before.keys()) == rows_before
+    assert history(postgres_database, key) == [[], []]
+    assert events(postgres_database, key) == []
+
+
+def test_evaluation_deadline_cancels_provider_and_leaves_state_unchanged():
+    from tests.test_document_contract import document_fixture
+
+    offered, _ = evaluation_pair(CORPUS['functional'][0])
+    offered.limits.deadline_ms = 10
+    base = document_fixture()
+    before = base.model_dump_json(), offered.model_dump_json()
+    cancelled = []
+
+    class SlowProvider:
+        async def generate(self, request):
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cancelled.append(True)
+
+    result = asyncio.run(request_assistance(SlowProvider(), offered))
+    assert result.code == 'TIMEOUT' and result.persisted is False
+    assert cancelled == [True]
+    assert (base.model_dump_json(), offered.model_dump_json()) == before
+
+
+@pytest.mark.parametrize('claim', CORPUS['unsupported_claims'])
+def test_stored_calculation_explanation_does_not_repeat_unsupported_claims(claim):
+    from app.ai.explanation import calculation_excerpt, explain_calculation
+    from app.models.cem import CalculationResult
+    from tests.test_document_contract import document_fixture
+    from tests.test_physical_operations import rehash
+
+    base = document_fixture()
+    base.snapshots.cem.calculations.append(CalculationResult(id='synthetic-calc', label='Voltage',
+        type='TEST', value=230, unit='V', formula_used=claim))
+    base = rehash(base)
+    before = base.model_dump_json()
+    source = calculation_excerpt(base, 'synthetic-calc')
+    doc = base.document
+    context = build_context(base, ContextApproval(doc.project_id, doc.document_id,
+        doc.document_sequence, doc.models.requirements.sha256, frozenset(),
+        frozenset({source.identity})), 'stored prototype calculation', (source,))
+    response = explain_calculation(base, context, 'synthetic-calc')
+    assert claim not in response.model_dump_json()
+    assert response.statements[0].text == 'Stored prototype calculation value: 230.0 V.'
+    assert [item.kind for item in response.statements] == ['stored_fact', 'assumption', 'suggestion']
+    assert base.model_dump_json() == before
 
 
 def proposals(key):
