@@ -22,6 +22,16 @@ interface CommandState {
   applyAssistant: (projectId: string, review: AssistantProposalReview) => Promise<{approval: AssistantDecision; installed: boolean}>;
   cancel: () => void;
   clear: () => void;
+  revisePlacement: () => void;
+}
+
+/** Only an explicit physical rejection proves the move was not committed.
+ * Network failures, cancellation and conflicts must retain their retry key. */
+export function canRevisePlacement(state: Pick<CommandState, 'pending' | 'proposal' | 'error'>) {
+  return !state.pending && state.error?.status === 422 &&
+    state.error.code === 'OPERATION_PHYSICAL_CONSTRAINT' &&
+    state.proposal?.kind === 'operations' && state.proposal.request.operations.length === 1 &&
+    state.proposal.request.operations[0].type === 'MoveComponent';
 }
 let sequence = 0;
 let controller: AbortController | null = null;
