@@ -3,14 +3,15 @@ import {test, expect, readDocument} from './fixtures';
 test('Requirements generates and opens the first working panel design', async ({page, request}) => {
   test.setTimeout(120_000);
   const name = 'First panel design';
-  const created = await request.post('/api/projects', {data: {name, requirements: {num_feeders: 5}}});
+  await page.goto('/');
+  const dashboard = page.getByRole('form', {name: 'Create project'});
+  await dashboard.getByLabel('Project name').fill(name);
+  const creation = page.waitForResponse(r => r.url().endsWith('/api/projects') && r.request().method() === 'POST');
+  await dashboard.getByRole('button', {name: 'Create project', exact: true}).click();
+  const created = await creation;
   expect(created.status()).toBe(201);
   const {id: projectId} = await created.json();
   const documentPath = `/api/v1/projects/${projectId}/document`;
-
-  await page.goto('/');
-  await page.getByRole('article').filter({has: page.getByRole('heading', {name, exact: true})})
-    .getByRole('button', {name: 'Open', exact: true}).click();
   const requirements = page.getByRole('tabpanel', {name: 'Requirements'});
   const generate = requirements.getByRole('button', {name: 'Generate panel design', exact: true});
   await expect(page.getByRole('toolbar', {name: 'Design tools'})
@@ -19,11 +20,11 @@ test('Requirements generates and opens the first working panel design', async ({
 
   const apply = page.getByRole('button', {name: 'Apply recompute proposal', exact: true});
   await expect(apply).toBeEnabled({timeout: 90_000});
+  await expect(apply).toBeInViewport();
   expect((await (await request.get(documentPath)).json()).snapshots.pdm).toBeNull();
   expect((await request.get(`${documentPath}/assembly-preview?pdm_sha256=${'0'.repeat(64)}`)).status()).toBe(404);
   await page.getByText('Review recompute effects', {exact: true}).click();
   await apply.click();
-  await page.getByRole('button', {name: 'Open 3D Assembly', exact: true}).click();
   const assembly = page.getByRole('tabpanel', {name: '3D Assembly'});
   await expect(assembly.locator('canvas')).toBeVisible();
   await expect(assembly.getByRole('button', {name: 'Hide cabinet body', exact: true})).toBeEnabled();

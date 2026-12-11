@@ -139,7 +139,9 @@ export const useJobStore = create<JobStore>()(persist((set, get) => {
           current.lockVersion === state.lockVersion && current.editSequence === state.editSequence &&
           !current.hasUnsavedChanges && !current.pendingRecovery && !current.viewedRevisionId &&
           documentDraftFingerprint(current) === intent.fingerprint) {
-          useProjectStore.setState({...documentFields(receipt.result), designStale: true});
+          useProjectStore.setState({...documentFields(receipt.result), designStale: true,
+            activeTab: !current.pdm && receipt.result.snapshots.pdm && current.activeTab === 'requirements'
+              ? 'threeD' : current.activeTab});
         } else error(projectId, 'Proposal accepted on the server. Newer editor state retained; reopen after resolving local drafts.');
         track(projectId, {...intent, applied: true});
       } catch (e) {error(projectId, message(e));}

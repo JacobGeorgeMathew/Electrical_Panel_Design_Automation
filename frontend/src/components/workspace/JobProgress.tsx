@@ -16,6 +16,18 @@ export function JobProgress() {
   const blocked = pending || availability.unavailable || command.pending || !!command.proposal;
   const response = job?.result?.response;
   return <section aria-label="Recompute job">
+    {response?.batch && <>
+      <div className="console-row">
+        <button disabled={blocked || !!intent?.applied} onClick={() => void store.apply(projectId)}>Apply recompute proposal</button>
+        <span role="status">{intent?.applied ? 'Design applied to the working draft.' : 'Design ready. Review the effects and apply it to see the result.'}</span>
+        {intent?.applied && state.pdm && !state.viewedRevisionId && state.activeTab !== 'threeD' &&
+          <button onClick={() => state.setActiveTab('threeD')}>Open 3D Assembly</button>}
+      </div>
+      <details><summary>Review recompute effects</summary>
+        <p>{response.preview?.changes.length || 0} model changes · scheduled: {response.scheduled_stages.map(stageName).join(', ') || 'none'}.</p>
+        <ul>{response.preview?.changes.map((change, i) => <li key={i}>{change.model} · {change.target_id} · {change.changed_fields.join(', ')}</li>)}</ul>
+      </details>
+    </>}
     <div className="console-row">
       <button disabled={blocked || active || (!!intent && !job)} title={availability.reason || undefined}
         onClick={() => void store.submit(!!job)}>Recompute saved document</button>
@@ -33,25 +45,7 @@ export function JobProgress() {
       </div>
       {job.error && <div className="console-row error" role="alert"><b>{job.error.code}</b> {job.error.message}</div>}
       {job.state === 'CANCELLED' && <div className="console-row">Job cancelled. The working document is unchanged.</div>}
-      {!!job.result?.stage_executions?.length && <details open><summary>Stage execution records</summary>
-        <ul>{job.result.stage_executions.map((stage, i) => <li key={i}>
-          {stageName(stage.stage_id)} ({stage.adapter}): {stage.status} · {Math.round(stage.elapsed_ms)} ms
-          {stage.failure_code && ` · ${stage.failure_code}`}
-        </li>)}</ul>
-      </details>}
-      {response && <>
-        {response.conflicts.map((conflict, i) => <div className="console-row error" key={i}>{conflict.target}: {conflict.reason}</div>)}
-        {response.batch && <details><summary>Review recompute effects</summary>
-          <p>{response.preview?.changes.length || 0} model changes · scheduled: {response.scheduled_stages.map(stageName).join(', ') || 'none'}.</p>
-          <ul>{response.preview?.changes.map((change, i) => <li key={i}>{change.model} · {change.target_id} · {change.changed_fields.join(', ')}</li>)}</ul>
-        </details>}
-        {response.batch && <div className="console-row">
-          <button disabled={blocked || !!intent?.applied} onClick={() => void store.apply(projectId)}>Apply recompute proposal</button>
-          <span>{intent?.applied ? 'Applied to the working draft. No revision published.' : 'Review the effects before applying. Newer drafts are protected.'}</span>
-          {intent?.applied && state.pdm && !state.viewedRevisionId && state.activeTab !== 'threeD' &&
-            <button onClick={() => state.setActiveTab('threeD')}>Open 3D Assembly</button>}
-        </div>}
-      </>}
+      {response?.conflicts.map((conflict, i) => <div className="console-row error" role="alert" key={i}>{conflict.target}: {conflict.reason}</div>)}
     </>}
     {store.errors[projectId] && <div className="console-row error" role="alert">{store.errors[projectId]}
       {!job && <button disabled={pending} onClick={() => void store.refresh(projectId)}>Check retained submission</button>}
@@ -60,5 +54,11 @@ export function JobProgress() {
       <span>{store.statusErrors[projectId]}</span>
       <button disabled={pending} onClick={() => void store.refresh(projectId)}>Retry job status</button>
     </div>}
+    {!!job?.result?.stage_executions?.length && <details><summary>Stage execution records</summary>
+      <ul>{job.result.stage_executions.map((stage, i) => <li key={i}>
+        {stageName(stage.stage_id)} ({stage.adapter}): {stage.status} · {Math.round(stage.elapsed_ms)} ms
+        {stage.failure_code && ` · ${stage.failure_code}`}
+      </li>)}</ul>
+    </details>}
   </section>;
 }

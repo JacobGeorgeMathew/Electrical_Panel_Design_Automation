@@ -66,7 +66,7 @@ npm run dev -- --host 127.0.0.1 --strictPort
 
 Open [the development workspace](http://127.0.0.1:3000/). The [backend readiness endpoint](http://127.0.0.1:8731/ready) confirms whether FastAPI can use the configured database.
 
-To generate a Distribution Board working design from source, open a project and go to **Requirements**. Save any changes with **Save draft**, then choose **Generate panel design**. Follow progress in **Activity & errors**, open **Review recompute effects**, and choose **Apply recompute proposal**. Use **Open 3D Assembly** to view the saved working design. The toolbar and **Design** menu offer the same command, labeled **Recompute panel design** once a layout exists.
+To generate a Distribution Board working design from source, open a project and go to **Requirements**. Save any changes with **Save draft**, then choose **Generate panel design**. Follow progress in **Activity & errors**, open **Review recompute effects**, and choose **Apply recompute proposal**. Applying the first design from **Requirements** opens **3D Assembly**. The toolbar and **Design** menu offer the same command, labeled **Recompute panel design** once a layout exists.
 
 For **Tauri source development**, keep Terminal 1 running, stop the standalone Vite server with **Ctrl+C**, and run the following from `frontend/`. This requires Rust 1.90 or newer, the Tauri Linux build dependencies, and the staged Linux sidecar resource. [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/)
 

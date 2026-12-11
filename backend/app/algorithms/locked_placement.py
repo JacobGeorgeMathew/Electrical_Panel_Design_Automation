@@ -6,7 +6,7 @@ wire/heat terms rank feasible arrangements only. No routing occurs here.
 """
 import math
 
-from app.algorithms.cp_sat_placement import LayoutResult, cp_model
+from app.algorithms.cp_sat_placement import LayoutResult
 from app.geometry.permissions import permitted_rotations
 from app.geometry.transforms import component_bounds, bounds_of, transformed_box, local_to_enclosure
 from app.services.validation_engine import ValidationEngine
@@ -14,7 +14,10 @@ from app.services.validation_engine import ValidationEngine
 
 def solve_existing(pdm,cem,config,locked_ids=()):
     def failure(status,message):return LayoutResult(False,status,message)
-    if cp_model is None:return failure('UNRESOLVED','CP-SAT is unavailable.')
+    try:
+        from ortools.sat.python import cp_model
+    except ImportError:
+        return failure('UNRESOLVED','CP-SAT is unavailable.')
     parts={c.cem_component_id:c for c in pdm.components}
     electrical={c.id:c for c in cem.components}
     locks=set(locked_ids)|{c.cem_component_id for c in pdm.components if c.placement_locked}
