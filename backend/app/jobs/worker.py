@@ -181,6 +181,6 @@ def export_cad(inputs):
 
 
 def execute_stage(name, inputs):
-    from app.services.stages.cache import ADAPTERS
+    from app.services.stages.adapters import ADAPTERS
     binding = ADAPTERS[name]
     return binding.execute(binding.inputs.model_validate(inputs)).model_dump(mode='json')

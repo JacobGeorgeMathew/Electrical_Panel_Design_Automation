@@ -22,11 +22,6 @@ from app.models.cem import ComponentRef
 from app.models.pdm import DINRail, PhysicalComponent, Position3D
 from app.geometry.permissions import mounting_geometry
 
-try:
-    from ortools.sat.python import cp_model
-except ImportError:  # pragma: no cover
-    cp_model = None
-
 Connection = Tuple[str, str]
 
 
@@ -78,8 +73,11 @@ class CPSATPlacementOptimizer:
     def solve(self, components: Sequence[ComponentRef], enclosure_width: float,
               enclosure_height: float,
               connections: Optional[Sequence[Connection]] = None) -> LayoutResult:
-        if cp_model is None:
-            raise RuntimeError("ortools is required: pip install ortools")
+        # Other stages use LayoutResult and validate_layout without solving.
+        try:
+            from ortools.sat.python import cp_model
+        except ImportError as exc:  # pragma: no cover
+            raise RuntimeError("ortools is required: pip install ortools") from exc
         cfg, t0 = self.cfg, time.time()
         din = [c for c in components if cfg.is_din(c)]
         plate = [c for c in components if not cfg.is_din(c)]
@@ -117,7 +115,7 @@ class CPSATPlacementOptimizer:
         result = LayoutResult(False, "INFEASIBLE", "no row count produced a feasible layout")
         for n in row_options:
             result = self._solve_rows(din, plate, conns, enclosure_width,
-                                      enclosure_height, n, pitch, din_h)
+                                      enclosure_height, n, pitch, din_h, cp_model)
             if result.feasible:
                 break
         result.solve_time_s = round(time.time() - t0, 3)
@@ -127,7 +125,7 @@ class CPSATPlacementOptimizer:
         return result
 
     # ------------------------------------------------------------------
-    def _solve_rows(self, din, plate, conns, W_mm, H_mm, n, pitch, din_h) -> LayoutResult:
+    def _solve_rows(self, din, plate, conns, W_mm, H_mm, n, pitch, din_h, cp_model) -> LayoutResult:
         cfg = self.cfg
         g = cfg.grid_mm
         G = lambda v: int(math.ceil(v / g))

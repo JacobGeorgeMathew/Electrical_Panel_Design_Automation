@@ -16,26 +16,13 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 from uuid import uuid4
 
-from sqlalchemy import create_engine, text
-from sqlalchemy.engine import URL
-import uvicorn
-
-from app.main import create_app
-from app.security.local_session import LocalSession
-from app.persistence.config import Settings
-from app.persistence.database import Database
-from app.persistence.import_legacy import import_legacy
-from app.persistence.manage import initialize
-from tests.test_operation_persistence import persisted_base
-from tests.test_schematic_operations import with_evidence
-from app.models.document import SnapshotReference, snapshot_sha256
-from app.persistence.documents import DocumentRepository
-
 
 def seed_synthetic_rotation(db,base):
     """Run-owned synthetic catalog rows, never actual engineering approval."""
     from sqlalchemy import insert
+    from app.models.document import SnapshotReference, snapshot_sha256
     from app.persistence import models as m
+    from app.persistence.documents import DocumentRepository
     from tests.test_rotated_routing import routing_panel
     physical,electrical=routing_panel()
     component,part=electrical.components[0],physical.components[0]
@@ -58,6 +45,19 @@ def seed_synthetic_rotation(db,base):
 
 
 def main():
+    # Stage subprocesses reimport this file under multiprocessing spawn.
+    # Keep server and fixture imports out of their startup path.
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.engine import URL
+    import uvicorn
+
+    from app.main import create_app
+    from app.security.local_session import LocalSession
+    from app.persistence.config import Settings
+    from app.persistence.database import Database
+    from app.persistence.import_legacy import import_legacy
+    from app.persistence.manage import initialize
+
     print('E2E interpreter: ' + sys.executable, flush=True)
     print('E2E prefix: ' + sys.prefix, flush=True)
     expected = Path.cwd() / '.venv'
@@ -131,11 +131,15 @@ def main():
 
             @app.post('/__e2e__/projects')
             def seed(electrical: bool = False, rotations: bool = False):
+                from tests.test_operation_persistence import persisted_base
                 # Reuse the qualified operation storage fixture: stable logical
                 # IDs/nonzero offsets, fresh project/document IDs for each test.
                 project_id, base = persisted_base(db)
                 if rotations:seed_synthetic_rotation(db,base)
                 if electrical:
+                    from tests.test_schematic_operations import with_evidence
+                    from app.models.document import SnapshotReference, snapshot_sha256
+                    from app.persistence.documents import DocumentRepository
                     # Explicit endpoint roles qualify only this synthetic fixture.
                     # Production UI cannot infer supply/phase evidence from labels.
                     base = with_evidence(base)

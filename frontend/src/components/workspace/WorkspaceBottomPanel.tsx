@@ -6,6 +6,7 @@ import {useCommandStore} from '../../stores/commandStore';
 import {useEffect} from 'react';
 import {useJobStore, jobActive, pollDocumentJobs} from '../../stores/jobStore';
 import {JobProgress} from './JobProgress';
+import {AssistantPanel} from '../assistant/AssistantPanel';
 
 export function WorkspaceBottomPanel(){
   const state=useProjectStore(),ui=useWorkspaceStore();
@@ -17,14 +18,16 @@ export function WorkspaceBottomPanel(){
   },[state.projectId,!!state.document,state.isLoadingProject]);
   const violations=state.pdm?.validation_results||[];
   const count=violations.length+state.validationErrors.length+state.validationWarnings.length+(state.errorMessage?1:0);
+  const tabs={validation:`Validation${count?` · ${count}`:''}`,output:'Activity & errors',
+    engineering:'Engineering information',assistant:'Assistant'};
   return <section className="workspace-bottom" aria-label="Engineering console" style={{height:ui.bottomOpen?ui.bottomHeight:29}}>
     <div className="bottom-tabs" role="tablist" aria-label="Console tabs">
-      {(['validation','output','engineering'] as const).map(tab=><button key={tab} role="tab" aria-selected={ui.bottomTab===tab&&ui.bottomOpen} onClick={()=>ui.setBottomTab(tab)}>{tab==='validation'?`Validation${count?` · ${count}`:''}`:tab==='output'?'Activity & errors':'Engineering information'}</button>)}
+      {(['validation','output','engineering','assistant'] as const).map(tab=><button key={tab} role="tab" aria-selected={ui.bottomTab===tab&&ui.bottomOpen} onClick={()=>ui.setBottomTab(tab)}>{tabs[tab]}</button>)}
       {state.isGenerating&&<span className="generation-label"><Loader2 size={12} className="animate-spin"/>Generating design</span>}
       {job&&<button onClick={()=>ui.setBottomTab('output')}>{jobActive(job)&&<Loader2 size={12} className="animate-spin"/>}Recompute: {job.state}{job.result?.current_stage?` · ${job.result.current_stage}`:''}</button>}
       <button className="console-toggle" aria-label={ui.bottomOpen?'Collapse console':'Expand console'} onClick={()=>ui.togglePanel('bottom')}>{ui.bottomOpen?<ChevronDown size={14}/>:<ChevronUp size={14}/>}</button>
     </div>
-    {ui.bottomOpen&&<div className="bottom-content" role="tabpanel" aria-label={`${ui.bottomTab} console`}>
+    {ui.bottomOpen&&ui.bottomTab!=='assistant'&&<div className="bottom-content" role="tabpanel" aria-label={`${ui.bottomTab} console`}>
       {commandError&&<div role="alert" className="console-row error"><b>{commandError.code}</b><span>{commandError.message}</span></div>}
       {ui.bottomTab==='validation'&&<>
         {state.errorMessage&&<div role="alert" className="console-row error"><AlertCircle size={13}/><span>{state.errorMessage}</span><button onClick={state.clearError}>Dismiss</button></div>}
@@ -52,6 +55,10 @@ export function WorkspaceBottomPanel(){
         <WireInspector/>
         <div className="console-row muted">Placement and schematic edits are drafts. Catalog specifications and CEM connectivity remain authoritative.</div>
       </>}
+    </div>}
+    {state.projectId&&<div className="bottom-content" role="tabpanel" aria-label="Assistant console"
+      hidden={!ui.bottomOpen||ui.bottomTab!=='assistant'}>
+      <AssistantPanel key={state.projectId} projectId={state.projectId}/>
     </div>}
   </section>;
 }

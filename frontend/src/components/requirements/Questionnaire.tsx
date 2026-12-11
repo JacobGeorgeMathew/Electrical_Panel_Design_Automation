@@ -102,7 +102,7 @@ export const Questionnaire: React.FC<{
           {generation.label}
         </button>
         <span role="status" className="text-xs text-slate-400">
-          {generation.running ? 'See Activity & errors for generation progress.' : generation.explanation ?? 'Review and apply the generated design in Activity & errors.'}
+          {generation.running ? 'Generating design. Follow the current stage in Activity & errors.' : generation.explanation ?? 'Review and apply the generated design in Activity & errors.'}
         </span>
       </div>
 

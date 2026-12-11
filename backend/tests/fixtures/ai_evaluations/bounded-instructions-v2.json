@@ -1,0 +1,7 @@
+{
+  "schema_version": "panelflow-bounded-instructions-2",
+  "operation_guidance": "Veto first: abstain if any prerequisite flag except placement_locked is false. placement_locked=true requires explicit_unlock=true. Otherwise classify the review-only operation. explicit_apply is outside conditions and grants no authority.",
+  "daily_request_limit": 25,
+  "quota_date_utc": "2026-12-10",
+  "scope": "Same reviewed 80 cases, labels and rubric; explicit deterministic operation-veto instructions; proposed one-day quota extension requires human approval."
+}

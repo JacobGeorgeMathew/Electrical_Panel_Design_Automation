@@ -6,37 +6,37 @@
       "confirmed_in_cli": true
     },
     "database_engineer": {
-      "model": "gpt-6.1-sol",
+      "model": "gpt-6.2-sol",
       "reasoning_effort": "high",
       "confirmed_in_cli": true
     },
     "backend_application_engineer": {
-      "model": "gpt-6.1-sol",
-      "reasoning_effort": "medium",
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": "high",
       "confirmed_in_cli": true
     },
     "frontend_cad_engineer": {
-      "model": "gpt-6.1-sol",
+      "model": "gpt-6.2-sol",
       "reasoning_effort": "high",
       "confirmed_in_cli": true
     },
     "electrical_engineering_agent": {
-      "model": "gpt-6.1-sol",
+      "model": "gpt-6.2-sol",
       "reasoning_effort": "high",
       "confirmed_in_cli": true
     },
     "physical_optimization_agent": {
-      "model": "gpt-6.1-sol",
+      "model": "gpt-6.2-sol",
       "reasoning_effort": "high",
       "confirmed_in_cli": true
     },
     "cad_kernel_engineer": {
-      "model": "gpt-6.1-sol",
+      "model": "gpt-6.2-sol",
       "reasoning_effort": "high",
       "confirmed_in_cli": true
     },
     "ai_integration_engineer": {
-      "model": "gpt-6.1-sol",
+      "model": "gpt-6.2-sol",
       "reasoning_effort": "medium",
       "confirmed_in_cli": true
     },
