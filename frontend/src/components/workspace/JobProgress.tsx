@@ -33,14 +33,11 @@ export function JobProgress() {
       </div>
       {job.error && <div className="console-row error" role="alert"><b>{job.error.code}</b> {job.error.message}</div>}
       {job.state === 'CANCELLED' && <div className="console-row">Job cancelled. The working document is unchanged.</div>}
-      {!!job.result?.stage_executions?.length && <details open><summary>Stage execution records</summary>
-        <ul>{job.result.stage_executions.map((stage, i) => <li key={i}>
-          {stageName(stage.stage_id)} ({stage.adapter}): {stage.status} · {Math.round(stage.elapsed_ms)} ms
-          {stage.failure_code && ` · ${stage.failure_code}`}
-        </li>)}</ul>
-      </details>}
       {response && <>
         {response.conflicts.map((conflict, i) => <div className="console-row error" key={i}>{conflict.target}: {conflict.reason}</div>)}
+        {response.batch && !intent?.applied && <div className="console-row" role="status">
+          Design ready for review. Apply the recompute proposal to display it in the workspace.
+        </div>}
         {response.batch && <details><summary>Review recompute effects</summary>
           <p>{response.preview?.changes.length || 0} model changes · scheduled: {response.scheduled_stages.map(stageName).join(', ') || 'none'}.</p>
           <ul>{response.preview?.changes.map((change, i) => <li key={i}>{change.model} · {change.target_id} · {change.changed_fields.join(', ')}</li>)}</ul>
@@ -52,6 +49,12 @@ export function JobProgress() {
             <button onClick={() => state.setActiveTab('threeD')}>Open 3D Assembly</button>}
         </div>}
       </>}
+      {!!job.result?.stage_executions?.length && <details open={active || job.state === 'FAILED'}><summary>Stage execution records</summary>
+        <ul>{job.result.stage_executions.map((stage, i) => <li key={i}>
+          {stageName(stage.stage_id)} ({stage.adapter}): {stage.status} · {Math.round(stage.elapsed_ms)} ms
+          {stage.failure_code && ` · ${stage.failure_code}`}
+        </li>)}</ul>
+      </details>}
     </>}
     {store.errors[projectId] && <div className="console-row error" role="alert">{store.errors[projectId]}
       {!job && <button disabled={pending} onClick={() => void store.refresh(projectId)}>Check retained submission</button>}

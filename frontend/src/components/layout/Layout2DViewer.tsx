@@ -178,6 +178,6 @@ export const Layout2DViewer: React.FC<{embedded?:boolean}> = ({embedded=false}) 
         </div>
       </aside>}
     </div>
-    <div data-viewer-chrome className="flex items-center gap-2 rounded-xl border border-amber-700/30 bg-amber-950/20 px-3 py-2 text-[10px] text-amber-100"><Eye className="h-3.5 w-3.5" />Prototype geometry checks. Moves update the working PDM; recompute is required to refresh routes and CAD.</div>
+    <div data-viewer-chrome className="flex items-center gap-2 rounded-xl border border-amber-700/30 bg-amber-950/20 px-3 py-2 text-[10px] text-amber-100"><Eye className="h-3.5 w-3.5" />Select Move (or press M) to drag components. Moves update the working PDM; recompute is required to refresh routes and CAD.</div>
   </div>;
 };

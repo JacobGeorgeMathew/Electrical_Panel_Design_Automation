@@ -44,3 +44,36 @@ it('renders structured stage failure and explicit retry', () => {
   const button = Array.from(host.querySelectorAll('button')).find(b => b.textContent === 'Retry recompute from saved base')!;
   act(() => button.click()); expect(retry).toHaveBeenCalledWith(true);
 });
+
+function completedProposal() {
+  const job = useJobStore.getState().jobs.P;
+  useJobStore.setState({jobs: {P: {...job, state: 'SUCCEEDED', result: {
+    current_stage: null,
+    stage_executions: [{stage_id: 'routes', adapter: 'routes', status: 'FAILED',
+      executions: 1, elapsed_ms: 15, input_signature: null, failure_code: 'ROUTING_INFEASIBLE'}],
+    response: {status: 'REVIEW_REQUIRED', batch: {}, conflicts: [], scheduled_stages: [],
+      preview: {changes: []}} as any,
+  }}}});
+}
+
+it('puts successful proposal acceptance before recovered execution history and requires a click', () => {
+  completedProposal();
+  const apply = vi.spyOn(useJobStore.getState(), 'apply').mockResolvedValue();
+  act(() => root.render(<JobProgress/>));
+  expect(host.textContent).toContain('Design ready for review');
+  const button = Array.from(host.querySelectorAll('button')).find(b => b.textContent === 'Apply recompute proposal')!;
+  const history = Array.from(host.querySelectorAll('details')).find(d => d.querySelector('summary')?.textContent === 'Stage execution records')!;
+  expect(history.open).toBe(false);
+  expect(button.compareDocumentPosition(history) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(apply).not.toHaveBeenCalled();
+  act(() => button.click());
+  expect(apply).toHaveBeenCalledWith('P');
+});
+
+it('keeps completed proposal acceptance disabled while local drafts are unsaved', () => {
+  completedProposal();
+  useProjectStore.setState({hasUnsavedChanges: true});
+  act(() => root.render(<JobProgress/>));
+  const button = Array.from(host.querySelectorAll('button')).find(b => b.textContent === 'Apply recompute proposal')!;
+  expect(button.disabled).toBe(true);
+});

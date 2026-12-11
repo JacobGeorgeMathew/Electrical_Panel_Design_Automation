@@ -1,11 +1,20 @@
-import {useCommandStore} from '../../stores/commandStore';
+import {useCommandStore, canRevisePlacement} from '../../stores/commandStore';
 import {useProjectStore} from '../../stores/projectStore';
+import {recomputeAvailability} from '../../stores/documentStore';
+import {useJobStore, jobActive} from '../../stores/jobStore';
+import {useWorkspaceStore} from '../../stores/workspaceStore';
 
 /** Shared, non-modal feedback for transient gestures and retained proposals. */
 export function OperationPreview() {
   const command = useCommandStore(), state = useProjectStore();
+  const jobs = useJobStore();
   if (!state.document || state.viewedRevisionId) return null;
   const stages = state.document.document.dirty_stages;
+  const availability = recomputeAvailability(state);
+  const recomputeReason = command.pending ? 'Wait for the current operation.'
+    : command.proposal ? 'Adjust or discard the retained proposal before recomputing.'
+    : availability.reason;
+  const generating = !!jobs.pending[state.projectId] || jobActive(jobs.jobs[state.projectId]);
   const operation=command.proposal?.kind==='operations'?command.proposal.request.operations[0]:null;
   const closure=operation?.type==='RemoveComponent'?command.preview?.consequences[operation.operation_id]:null;
   const applyOptimization=()=>{
@@ -32,6 +41,10 @@ export function OperationPreview() {
     {command.proposal && <p>{command.proposal.kind === 'operations'
       ? command.proposal.request.operations.map(o => o.type).join(', ') : command.proposal.request.action} · proposal retained</p>}
     {command.error && <p role="alert">{command.error.code}: {command.error.message}</p>}
+    {canRevisePlacement(command) && <div>
+      <p>The move was rejected; the saved layout is unchanged. Adjust the attempted position or discard the proposal to restore it.</p>
+      <button className="editor-tool" onClick={command.revisePlacement}>Adjust rejected position</button>
+    </div>}
     {operation?.type==='OptimizePlacement'&&command.preview&&<div>
       <p>{command.preview.objective_explanations?.[operation.operation_id]}</p>
       <p>Review {command.preview.changes.length} snapshot changes. Apply preserves component identities; Recompute is required for routes and CAD.</p>
@@ -46,5 +59,10 @@ export function OperationPreview() {
       <button disabled={command.pending} onClick={()=>{command.clear();state.resetEditorDraft();}} className="editor-tool">Discard proposal</button>
     </div>}
     <p>Save preserves the working draft. Routes, validation and CAD stay dirty until explicit recompute.</p>
+    {state.pdm && <div className="flex items-center gap-2">
+      <button className="editor-tool" disabled={!!recomputeReason || generating} title={recomputeReason || undefined}
+        onClick={()=>{useWorkspaceStore.getState().setBottomTab('output');void jobs.submit();}}>Recompute panel design</button>
+      {recomputeReason && <span>{recomputeReason}</span>}
+    </div>}
   </section>;
 }
